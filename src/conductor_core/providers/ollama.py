@@ -51,7 +51,7 @@ class OllamaModelInspection:
 
 @dataclass(frozen=True)
 class OllamaStatus:
-    """A successful catalog listing, including every model's inspection result."""
+    """A successful catalog listing with every completion model's inspection."""
 
     host: str
     models: tuple[OllamaModelInspection, ...]
@@ -242,10 +242,10 @@ def get_ollama_status(
     """List and inspect named completion models, retaining individual failures.
 
     Listing and client initialization failures raise directly. A successful
-    listing returns one inspection record per named model, even if inspection
-    fails; failed records contain a typed error instead of guessed capabilities.
-    Models Ollama reports without completion support, such as embedding-only
-    models, are left out.
+    listing returns one inspection record per listed completion model, even if
+    inspection fails; failed records contain a typed error instead of guessed
+    capabilities. Models Ollama reports without completion support, such as
+    embedding-only models, are left out.
     """
     host = _resolve_host(host_address)
     with closing(
