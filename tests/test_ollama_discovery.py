@@ -48,11 +48,13 @@ def mock_transport(monkeypatch):
 
 
 @pytest.mark.parametrize("timeout", [None, 2.0])
-def test_model_list_applies_timeout_to_list_request(mock_transport, timeout):
+def test_model_list_applies_timeout_to_discovery_requests(mock_transport, timeout):
     requests = []
 
     def respond(request):
         requests.append(request)
+        if request.url.path == "/api/show":
+            return httpx.Response(200, json={"capabilities": ["completion"]})
         return httpx.Response(
             200,
             json={"models": [{"model": "a"}, {"model": None}, {}, {"model": ""}]},
@@ -60,13 +62,14 @@ def test_model_list_applies_timeout_to_list_request(mock_transport, timeout):
 
     mock_transport(respond)
     assert ollama.get_model_list("http://ollama.test", timeout) == ["a"]
-    assert len(requests) == 1
-    request = requests[0]
-    assert request.method == "GET"
-    assert str(request.url) == "http://ollama.test/api/tags"
-    assert request.extensions["timeout"] == dict.fromkeys(
-        ("connect", "read", "write", "pool"), timeout
-    )
+    assert [(request.method, str(request.url)) for request in requests] == [
+        ("GET", "http://ollama.test/api/tags"),
+        ("POST", "http://ollama.test/api/show"),
+    ]
+    for request in requests:
+        assert request.extensions["timeout"] == dict.fromkeys(
+            ("connect", "read", "write", "pool"), timeout
+        )
 
 
 def test_model_list_returns_empty_catalog_on_success(mock_transport):

@@ -94,9 +94,18 @@ inspection capability dictionaries include the field as `null`.
 ### Ollama model discovery
 
 Use `conductor_core.providers.ollama.get_model_list(host_address=host,
-request_timeout=2.0)` for model names without capability inspection. It returns
+request_timeout=2.0)` for model names without reasoning inspection. It returns
 `list[str]`, omitting unnamed entries. An empty list means discovery succeeded
-with no named models. Failures raise typed provider errors.
+with no usable named models. Listing failures raise typed provider errors.
+
+Core generates music through chat completions, so discovery lists only models
+whose Ollama capabilities include `completion`. Embedding-only models, such as
+`nomic-embed-text`, and other models without that capability are left out of
+`get_model_list()` and `get_ollama_status()`, and selecting one raises
+`ValueError` like a missing model. This costs one `/api/show` request per
+installed model. A model whose capability check fails stays listed, so selecting
+it raises the typed error. Models on servers too old to report capabilities stay
+listed.
 Catch `ProviderTimeoutError`, `ProviderConnectionError`, or other `ProviderError`
 subclasses at the application boundary. A missing optional SDK raises
 `ImportError` naming the package extra to install.

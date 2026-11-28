@@ -95,13 +95,32 @@ def _get_thinking_metadata(
     return effort_options, any(value is False for value in values)
 
 
+def _show_model(client: OllamaClient, model_name: str, host: str) -> ShowResponse:
+    try:
+        return client.show(model_name)
+    # Not swallowed: _raise_ollama_error always re-raises.
+    except Exception as exc:  # noqa: BLE001
+        _raise_ollama_error(exc, f"capability inspection for {model_name!r} at {host}")
+
+
+def _supports_completion(model_info: ShowResponse) -> bool:
+    """Whether Core can chat with the model, e.g. not an embedding-only model."""
+    capabilities = getattr(model_info, "capabilities", None)
+    # Ollama servers older than capability reporting omit the field; keep those.
+    return capabilities is None or "completion" in capabilities
+
+
 def _get_model_capabilities(
-    client: OllamaClient, model_name: str, host: str
+    client: OllamaClient,
+    model_name: str,
+    host: str,
+    model_info: ShowResponse | None = None,
 ) -> dict[str, object]:
     effort_options = []
     accepts_think_false = None
+    if model_info is None:
+        model_info = _show_model(client, model_name, host)
     try:
-        model_info = client.show(model_name)
         capabilities = getattr(model_info, "capabilities", None) or []
         effort_options, accepts_think_false = _get_thinking_metadata(
             client, model_name, model_info
@@ -193,24 +212,40 @@ def initialize_ollama_client(
 
 def _inspect_model(
     client: OllamaClient, model_name: str, host: str
-) -> OllamaModelInspection:
-    """Keep a model's capabilities and any inspection failure in one record."""
+) -> OllamaModelInspection | None:
+    """Keep a model's capabilities and any inspection failure in one record.
+
+    Returns None for a model Ollama reports without completion support.
+    """
     try:
-        capabilities = _get_model_capabilities(client, model_name, host)
+        model_info = _show_model(client, model_name, host)
+        if not _supports_completion(model_info):
+            return None
+        capabilities = _get_model_capabilities(client, model_name, host, model_info)
     except ProviderError as exc:
         return OllamaModelInspection(model_name, None, exc)
     return OllamaModelInspection(model_name, capabilities, None)
+
+
+def _may_support_completion(client: OllamaClient, model_name: str, host: str) -> bool:
+    try:
+        return _supports_completion(_show_model(client, model_name, host))
+    except ProviderError:
+        # Unknown capabilities stay listed; selecting the model raises the error.
+        return True
 
 
 def get_ollama_status(
     host_address: str | None = None,
     request_timeout: float | None = None,
 ) -> OllamaStatus:
-    """List and inspect all named models, retaining individual failures.
+    """List and inspect named completion models, retaining individual failures.
 
     Listing and client initialization failures raise directly. A successful
     listing returns one inspection record per named model, even if inspection
     fails; failed records contain a typed error instead of guessed capabilities.
+    Models Ollama reports without completion support, such as embedding-only
+    models, are left out.
     """
     host = _resolve_host(host_address)
     with closing(
@@ -219,10 +254,12 @@ def get_ollama_status(
             **({"timeout": request_timeout} if request_timeout is not None else {}),
         )
     ) as client:
-        names = _list_models(client)
+        inspections = (
+            _inspect_model(client, name, host) for name in _list_models(client)
+        )
         return OllamaStatus(
             host=host,
-            models=tuple(_inspect_model(client, name, host) for name in names),
+            models=tuple(record for record in inspections if record is not None),
         )
 
 
@@ -231,12 +268,13 @@ def get_model_status(
     host_address: str | None = None,
     request_timeout: float | None = None,
 ) -> OllamaModelInspection | None:
-    """Inspect one installed model; return None only if it was not listed.
+    """Inspect one installed model; return None if it is not a listed model.
 
     An omitted tag means ``latest``, so ``tiny`` matches an installed
-    ``tiny:latest`` and the record carries the installed name. Listing failures
-    raise directly. An installed model's inspection failure returns a record
-    with unknown capabilities and the typed error.
+    ``tiny:latest`` and the record carries the installed name. Installed models
+    without completion support also return None. Listing failures raise
+    directly. An installed model's inspection failure returns a record with
+    unknown capabilities and the typed error.
     """
     host = _resolve_host(host_address)
     with closing(
@@ -283,19 +321,27 @@ def get_model_list(
     host_address: str | None = None,
     request_timeout: float | None = None,
 ) -> list[str]:
-    """List named models without inspecting capabilities.
+    """List named models that support completion, without reasoning inspection.
 
-    An empty list means discovery succeeded with no named models. SDK failures
-    raise Core provider errors; a missing SDK raises ImportError. The timeout
-    applies to network operations, not a total deadline; None leaves it unbounded.
+    Each model costs one ``/api/show`` request to confirm completion support.
+    A model whose check fails stays listed so selecting it raises the error.
+    An empty list means discovery succeeded with no usable named models. Listing
+    failures raise Core provider errors; a missing SDK raises ImportError. The
+    timeout applies to network operations, not a total deadline; None leaves it
+    unbounded.
     """
+    host = _resolve_host(host_address)
     with closing(
         initialize_ollama_client(
-            host_address=_resolve_host(host_address),
+            host_address=host,
             **({"timeout": request_timeout} if request_timeout is not None else {}),
         )
     ) as client:
-        return _list_models(client)
+        return [
+            name
+            for name in _list_models(client)
+            if _may_support_completion(client, name, host)
+        ]
 
 
 def _thinking_option(

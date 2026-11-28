@@ -145,7 +145,7 @@ def test_ollama_status_preserves_partial_inspection_results(monkeypatch):
     def show(name):
         if name == "broken-model":
             raise RuntimeError("show unavailable")
-        return SimpleNamespace(capabilities=["thinking"])
+        return SimpleNamespace(capabilities=["completion", "thinking"])
 
     client = SimpleNamespace(
         close=Mock(),
@@ -593,10 +593,31 @@ def test_model_status_reports_unavailable_server(monkeypatch):
     assert raised.value is error
 
 
-def test_model_list_does_not_inspect_models(monkeypatch):
-    shown = []
-    client = _counting_client(["a", "b"], shown)
+def test_discovery_hides_models_without_completion(monkeypatch):
+    reported = {
+        "chat": ["completion", "thinking"],
+        "embed": ["embedding"],
+        "legacy": None,  # Older servers omit capabilities.
+    }
+
+    def show(name):
+        if name == "broken":
+            raise RuntimeError("show unavailable")
+        return SimpleNamespace(capabilities=reported[name])
+
+    client = SimpleNamespace(
+        close=Mock(),
+        list=lambda: SimpleNamespace(
+            models=[
+                SimpleNamespace(model=name)
+                for name in ("chat", "embed", "legacy", "broken")
+            ]
+        ),
+        show=show,
+    )
     monkeypatch.setattr(ollama, "initialize_ollama_client", lambda **kwargs: client)
 
-    assert ollama.get_model_list() == ["a", "b"]
-    assert shown == []
+    usable = ["chat", "legacy", "broken"]
+    assert ollama.get_model_list() == usable
+    assert [model.name for model in ollama.get_ollama_status().models] == usable
+    assert ollama.get_model_status("embed") is None
