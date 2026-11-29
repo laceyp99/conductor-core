@@ -49,9 +49,10 @@ The test suite is deterministic. It does not make live provider calls or
 require FluidSynth or FFmpeg. Pytest treats warnings as errors and rejects
 unknown markers and configuration keys.
 
-Test modules that need a provider SDK start with `pytest.importorskip(...)`.
-The CI minimal-install job runs the whole suite without any SDK, so a new
-SDK-dependent module needs the same guard.
+The CI minimal-install job runs the whole suite without provider SDKs.
+Use `pytest.importorskip(...)` at module scope when every case needs the same
+SDK. For tests parameterized across providers, check the selected provider's
+SDK in the case or its helper so installed providers and metadata-only tests run.
 
 Ty is a development-only dependency, with its exact version resolved in `uv.lock`.
 The [Ty configuration](https://docs.astral.sh/ty/reference/configuration/) targets

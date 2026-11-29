@@ -5,66 +5,14 @@ from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
-
-pytest.importorskip("anthropic")
-pytest.importorskip("google.genai")
-pytest.importorskip("ollama")
-pytest.importorskip("openai")
+from thinking_requests import THINKING_MODELS, capture_thinking_request
 
 from conductor_core import music
-from conductor_core.providers import anthropic, google, ollama, openai
 
 REQUESTED_TEMPERATURE = 0.4
 
 
-class _RequestCaptured(Exception):
-    """Stop an adapter after it has built its provider request."""
-
-
-def _capture(calls):
-    def create(**kwargs):
-        calls.append(kwargs)
-        raise _RequestCaptured
-
-    return create
-
-
-def _sent_temperature(provider, model, generation, monkeypatch):
-    calls = []
-    if provider == "Anthropic":
-        client = SimpleNamespace(
-            close=Mock(), messages=SimpleNamespace(create=_capture(calls))
-        )
-        monkeypatch.setattr(
-            anthropic, "initialize_anthropic_client", lambda **kwargs: client
-        )
-        module = anthropic
-    elif provider == "Google":
-        client = SimpleNamespace(
-            close=Mock(), models=SimpleNamespace(generate_content=_capture(calls))
-        )
-        monkeypatch.setattr(google, "initialize_gemini_client", lambda **kwargs: client)
-        module = google
-    else:
-        client = SimpleNamespace(
-            close=Mock(), responses=SimpleNamespace(parse=_capture(calls))
-        )
-        monkeypatch.setattr(openai, "initialize_openai_client", lambda **kwargs: client)
-        module = openai
-
-    model_config = music.get_model_info()["models"][provider][model]
-    effort_options = model_config.get("effort_options") or []
-    function = module.loop_gen if generation == "loop" else module.variations_gen
-    with pytest.raises(_RequestCaptured):
-        function(
-            "prompt",
-            model,
-            temp=REQUESTED_TEMPERATURE,
-            use_thinking=True,
-            effort=effort_options[-1] if effort_options else None,
-        )
-
-    request = calls[0]
+def _sent_temperature(provider, request):
     if provider == "Anthropic":
         return request.get("extra_body", {}).get("temperature")
     if provider == "Google":
@@ -72,23 +20,25 @@ def _sent_temperature(provider, model, generation, monkeypatch):
     return request.get("temperature")
 
 
-_THINKING_MODELS = [
-    (provider, model)
-    for provider, models in music.get_model_info()["models"].items()
-    for model, model_config in models.items()
-    if model_config.get("extended_thinking")
-]
-
-
 @pytest.mark.parametrize("generation", ["loop", "variations"])
-@pytest.mark.parametrize(("provider", "model"), _THINKING_MODELS)
+@pytest.mark.parametrize(("provider", "model"), THINKING_MODELS)
 def test_thinking_fixed_temperature_matches_adapter_request(
     monkeypatch, provider, model, generation
 ):
     model_config = music.get_model_info()["models"][provider][model]
     fixed_temperature = model_config.get("thinking_fixed_temperature")
 
-    sent = _sent_temperature(provider, model, generation, monkeypatch)
+    effort_options = model_config.get("effort_options") or []
+    request = capture_thinking_request(
+        provider,
+        model,
+        generation,
+        monkeypatch,
+        temp=REQUESTED_TEMPERATURE,
+        use_thinking=True,
+        effort=effort_options[-1] if effort_options else None,
+    )
+    sent = _sent_temperature(provider, request)
 
     if not model_config.get("temperature_supported", True):
         assert sent is None
@@ -159,6 +109,9 @@ def _loop_payload():
 def test_ollama_thinking_fixed_temperature_matches_adapter_request(
     monkeypatch, generation
 ):
+    pytest.importorskip("ollama")
+    from conductor_core.providers import ollama
+
     calls = []
     content = (
         json.dumps(_loop_payload())
