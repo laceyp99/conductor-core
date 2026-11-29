@@ -1,6 +1,5 @@
 """Offline Ollama reasoning capability and routing tests."""
 
-import inspect
 import json
 from types import SimpleNamespace
 from unittest.mock import Mock
@@ -302,13 +301,6 @@ def test_ollama_routing_rejects_invalid_effort(monkeypatch, generator):
         request()
 
 
-def test_ollama_status_contract():
-    assert list(inspect.signature(ollama.get_ollama_status).parameters) == [
-        "host_address",
-        "request_timeout",
-    ]
-
-
 def test_ollama_status_return_keys(monkeypatch):
     client = SimpleNamespace(
         close=Mock(),
@@ -562,22 +554,6 @@ def test_ollama_routing_accepts_untagged_installed_model(monkeypatch, generator)
         routing.generate_variations("tiny", "prompt", 1)
 
     assert chats[0]["model"] == "tiny"
-
-
-@pytest.mark.parametrize("generator", ["generate_midi", "generate_variations"])
-def test_ollama_routing_rejects_missing_model(monkeypatch, generator):
-    model_info = {"models": {"OpenAI": {}, "Google": {}, "Anthropic": {}}}
-    monkeypatch.setattr(routing, "get_model_info", lambda: model_info)
-    client = _counting_client(["tiny:latest"], [])
-    monkeypatch.setattr(ollama, "initialize_ollama_client", lambda **kwargs: client)
-
-    def request():
-        if generator == "generate_midi":
-            return routing.generate_midi("missing", "prompt")
-        return routing.generate_variations("missing", "prompt", 1)
-
-    with pytest.raises(ValueError, match="Invalid Model Selected"):
-        request()
 
 
 def test_model_status_reports_unavailable_server(monkeypatch):

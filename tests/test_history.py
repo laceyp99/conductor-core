@@ -501,7 +501,9 @@ def test_store_rejects_workspace_with_mixed_canonical_paths(tmp_path, monkeypatc
     assert victim.exists()
 
 
-def test_load_history_allows_older_entries_without_soundfont(isolated_history_dir):
+def test_load_history_sorts_newest_first_and_accepts_missing_legacy_soundfont(
+    isolated_history_dir,
+):
     now = datetime.now(UTC)
     _write_generation_metadata(
         isolated_history_dir,
@@ -542,18 +544,6 @@ def test_load_history_allows_legacy_entries_without_reasoning_settings(
     assert len(loaded) == 1
     assert loaded[0].use_thinking is None
     assert loaded[0].effort is None
-
-
-def test_load_history_sorts_newest_first(isolated_history_dir):
-    now = datetime.now(UTC)
-    _write_generation_metadata(
-        isolated_history_dir, gen_id="older", timestamp=now - timedelta(days=1)
-    )
-    _write_generation_metadata(isolated_history_dir, gen_id="newer", timestamp=now)
-
-    loaded = history.load_history()
-
-    assert [entry.id for entry in loaded] == ["newer", "older"]
 
 
 def test_load_history_skips_missing_and_malformed_metadata(isolated_history_dir):

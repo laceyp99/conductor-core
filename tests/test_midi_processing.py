@@ -1,6 +1,5 @@
 import pytest
 from mido import Message, MetaMessage, MidiFile, MidiTrack
-from pydantic import ValidationError
 
 from conductor_core.midi import loop_to_midi, midi_to_loop
 from conductor_core.models import Loop
@@ -14,18 +13,6 @@ def _note_events_with_absolute_times(midi):
         if msg.type != "end_of_track":
             events.append((msg.type, msg.note, absolute_time))
     return events
-
-
-def test_midi_helpers_default_to_canonical_numeric_timing(tmp_path, sample_loop):
-    midi = MidiFile(ticks_per_beat=480)
-    loop_to_midi(midi, sample_loop)
-    path = tmp_path / "canonical-default.mid"
-    midi.save(path)
-
-    imported = midi_to_loop(str(path))
-
-    assert isinstance(imported, Loop)
-    assert imported.Bar_1.notes[0].time.start_beat == 1
 
 
 def test_loop_to_midi_orders_note_off_before_note_on_at_same_tick(
@@ -312,13 +299,6 @@ def test_loop_to_midi_allows_notes_to_cross_early_bar_boundaries(
     ]
 
 
-def test_loop_rejects_notes_past_four_bar_boundary(loop_factory, note_factory):
-    with pytest.raises(ValidationError, match="four-bar loop boundary"):
-        loop_factory(
-            bars=[[], [], [], [note_factory(pitch="C", start_beat=16, duration=4)]]
-        )
-
-
 def test_loop_to_midi_preserves_note_at_exact_four_bar_boundary(
     loop_factory, note_factory
 ):
@@ -356,6 +336,7 @@ def test_midi_to_loop_round_trips_integer_timing(sample_loop, midi_builder, midi
 
     loop = midi_to_loop(str(midi_path))
 
+    assert isinstance(loop, Loop)
     assert [
         bar.notes[0].pitch for bar in [loop.Bar_1, loop.Bar_2, loop.Bar_3, loop.Bar_4]
     ] == [

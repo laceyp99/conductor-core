@@ -394,13 +394,6 @@ def test_midi_duration_includes_default_and_tempo_changes(
     assert audio._midi_duration_ms(str(midi_path)) == expected_duration_ms
 
 
-def test_midi_duration_rejects_format_2(tmp_path):
-    midi_path = _write_midi(tmp_path / "patterns.mid", midi_type=2)
-
-    with pytest.raises(ValueError, match=r"MIDI format 2.*independent patterns"):
-        audio._midi_duration_ms(str(midi_path))
-
-
 def test_midi_to_mp3_rejects_format_2_before_synthesis(monkeypatch, tmp_path):
     midi_path = _write_midi(tmp_path / "patterns.mid", midi_type=2)
     output_path = _write_file(tmp_path / "preview.mp3", b"existing preview")

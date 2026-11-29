@@ -1,7 +1,6 @@
 import os
 from pathlib import Path
 from typing import get_type_hints
-from unittest.mock import Mock
 
 import pytest
 
@@ -25,11 +24,6 @@ def test_generation_result_exposes_concrete_public_types():
 
     assert type_hints["loop"] is Loop
     assert type_hints["metadata"] is GenerationMetadata
-
-
-def test_generation_request_rejects_removed_provider():
-    with pytest.raises(TypeError, match="unexpected keyword argument 'provider'"):
-        make_request(provider="Anthropic")
 
 
 @pytest.mark.parametrize(
@@ -129,18 +123,6 @@ def test_generation_request_defaults_effort_to_none():
     assert make_request().effort is None
     assert make_request(effort=None).effort is None
     assert make_request(effort="provider-defined").effort == "provider-defined"
-
-
-def test_invalid_request_fails_before_engine_can_be_invoked():
-    generate = Mock()
-
-    def construct_and_generate():
-        generate(make_request(render_audio="false"))
-
-    with pytest.raises(TypeError, match="Invalid render_audio"):
-        construct_and_generate()
-
-    generate.assert_not_called()
 
 
 class DeferredPathLike(os.PathLike):

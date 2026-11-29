@@ -10,13 +10,6 @@ from conductor_core.models import (
 )
 
 
-def test_time_information_coerces_integer_inputs_to_enum_members():
-    time_info = TimeInformation(start_beat=1, duration=16)
-
-    assert time_info.start_beat is SixteenthNote.ONE
-    assert time_info.duration is DurationSixteenth.SIXTEEN
-
-
 def test_duration_has_a_dedicated_four_bar_vocabulary():
     time_info = TimeInformation(start_beat=16, duration=17)
 

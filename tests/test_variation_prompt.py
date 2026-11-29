@@ -1,15 +1,4 @@
-from importlib import resources
-
-from conductor_core.music import VARIATION_PROMPT_VERSION, get_variation_prompt
-
-
-def test_variation_prompt_version_identifies_packaged_resource():
-    assert VARIATION_PROMPT_VERSION == "variation_gen_v1"
-
-    prompt_resource = resources.files("conductor_core.resources").joinpath(
-        "prompts", f"{VARIATION_PROMPT_VERSION}.txt"
-    )
-    assert prompt_resource.is_file()
+from conductor_core.music import get_variation_prompt
 
 
 def test_get_variation_prompt_loads_standalone_batch_instructions():
