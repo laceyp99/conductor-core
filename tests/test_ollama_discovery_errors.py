@@ -33,7 +33,7 @@ def test_selected_model_status_forwards_host_and_timeout(monkeypatch):
     client = SimpleNamespace(
         close=Mock(),
         list=lambda: SimpleNamespace(models=[SimpleNamespace(model="local")]),
-        show=lambda name: SimpleNamespace(capabilities=[]),
+        show=lambda name: SimpleNamespace(capabilities=["completion"]),
     )
     monkeypatch.setattr(
         ollama,
@@ -79,7 +79,7 @@ def test_status_and_both_routes_preserve_failures(
         else lambda: SimpleNamespace(models=[SimpleNamespace(model="local")]),
         show=fail
         if operation == "show"
-        else lambda name: SimpleNamespace(capabilities=["thinking"]),
+        else lambda name: SimpleNamespace(capabilities=["completion", "thinking"]),
         _request_raw=fail
         if operation == "raw"
         else lambda *a, **k: SimpleNamespace(json=dict),
@@ -195,7 +195,7 @@ def test_absent_optional_metadata_retains_boolean_thinking(monkeypatch, raw_avai
     client = SimpleNamespace(
         close=Mock(),
         list=lambda: SimpleNamespace(models=[SimpleNamespace(model="local")]),
-        show=lambda name: SimpleNamespace(capabilities=["thinking"]),
+        show=lambda name: SimpleNamespace(capabilities=["completion", "thinking"]),
     )
     if raw_available:
         client._request_raw = lambda *a, **k: SimpleNamespace(json=dict)

@@ -8,6 +8,18 @@ while its public API is still in initial development.
 
 ## [Unreleased]
 
+## [0.15.2] - 2026-11-28
+
+### Fixed
+
+- Ollama discovery lists only models that support chat completion.
+  `get_model_list()` and `get_ollama_status()` leave out embedding-only models,
+  such as `nomic-embed-text`, and other models whose Ollama capabilities lack
+  `completion`, and selecting one raises `ValueError` like a missing model.
+  `get_model_list()` now sends one `/api/show` request per installed model to
+  check this. A model whose check fails, or a server too old to report
+  capabilities, keeps the model listed.
+
 ## [0.15.1] - 2026-11-22
 
 ### Changed
