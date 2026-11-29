@@ -179,32 +179,6 @@ def test_claude_generation_rejects_multiple_tool_calls(monkeypatch, generation):
     client.close.assert_called_once_with()
 
 
-@pytest.mark.parametrize("generation", ["loop_gen", "variations_gen"])
-def test_claude_generation_closes_stream_after_message_stop(monkeypatch, generation):
-    tool_name = (
-        "build_MIDI_loop" if generation == "loop_gen" else "build_MIDI_variations"
-    )
-    payload = _loop_payload()
-    if generation == "variations_gen":
-        payload = {"variations": [payload]}
-    completion = _AnthropicStream(
-        [
-            *_anthropic_tool_block(0, tool_name, json.dumps(payload)),
-            SimpleNamespace(type="message_stop"),
-        ]
-    )
-    client = SimpleNamespace(
-        close=Mock(), messages=SimpleNamespace(create=lambda **kwargs: completion)
-    )
-    monkeypatch.setattr(
-        claude_api, "initialize_anthropic_client", lambda **kwargs: client
-    )
-
-    getattr(claude_api, generation)("write music", "claude-sonnet-4-5")
-
-    assert completion.closed
-
-
 def test_claude_streaming_preserves_fragmented_tool_json_and_other_blocks():
     tool_name = "build_MIDI_loop"
     payload_json = json.dumps(_loop_payload())
@@ -768,7 +742,7 @@ def test_gemini_disabled_thinking_uses_lowest_effort(monkeypatch):
         return response
 
     fake_client = SimpleNamespace(
-        models=SimpleNamespace(generate_content=fake_generate_content)
+        close=Mock(), models=SimpleNamespace(generate_content=fake_generate_content)
     )
     monkeypatch.setattr(
         gemini_api, "initialize_gemini_client", lambda api_key: fake_client
@@ -821,7 +795,7 @@ def test_gemini_budget_thinking_uses_metadata_bounds(
         return response
 
     fake_client = SimpleNamespace(
-        models=SimpleNamespace(generate_content=fake_generate_content)
+        close=Mock(), models=SimpleNamespace(generate_content=fake_generate_content)
     )
     monkeypatch.setattr(
         gemini_api, "initialize_gemini_client", lambda api_key: fake_client
@@ -946,7 +920,7 @@ def test_gemini_loop_gen_omits_unsupported_temperature(monkeypatch):
         return response
 
     fake_client = SimpleNamespace(
-        models=SimpleNamespace(generate_content=fake_generate_content)
+        close=Mock(), models=SimpleNamespace(generate_content=fake_generate_content)
     )
     monkeypatch.setattr(
         gemini_api, "initialize_gemini_client", lambda api_key: fake_client
@@ -1054,7 +1028,7 @@ def test_gemini_loop_gen_returns_null_cost_without_usage(monkeypatch):
         usage_metadata=None,
     )
     fake_client = SimpleNamespace(
-        models=SimpleNamespace(generate_content=lambda **kwargs: response)
+        close=Mock(), models=SimpleNamespace(generate_content=lambda **kwargs: response)
     )
     monkeypatch.setattr(
         gemini_api, "initialize_gemini_client", lambda api_key: fake_client

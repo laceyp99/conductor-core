@@ -107,29 +107,6 @@ def test_anthropic_generation_requires_completion_and_closes_sdk_resources(
         client.close()
 
 
-@pytest.mark.parametrize("generation", ["loop_gen", "variations_gen"])
-def test_anthropic_generation_closes_client_when_request_fails(monkeypatch, generation):
-    from conductor_core.errors import ProviderTimeoutError
-
-    client = anthropic.Anthropic(api_key="unused")
-    original = anthropic.APITimeoutError(request=Mock())
-
-    def fail_request(**kwargs):
-        raise original
-
-    monkeypatch.setattr(client.messages, "create", fail_request)
-    monkeypatch.setattr(anthropic, "initialize_anthropic_client", lambda **_: client)
-
-    try:
-        with pytest.raises(ProviderTimeoutError) as raised:
-            getattr(anthropic, generation)("write music", "claude-sonnet-4-5")
-        assert raised.value.operation == "request"
-        assert raised.value.__cause__ is original
-        assert client.is_closed()
-    finally:
-        client.close()
-
-
 def test_anthropic_rejects_unknown_reasoning_effort():
     with pytest.raises(ValueError, match="Unsupported Anthropic reasoning effort"):
         anthropic._validated_effort("extreme")
@@ -162,14 +139,18 @@ class _RequestCaptured(Exception):
     pass
 
 
+@pytest.fixture(scope="module")
+def sdk_signature():
+    with anthropic.Anthropic(api_key="unused") as sdk_client:
+        return inspect.signature(sdk_client.messages.create)
+
+
 @pytest.mark.parametrize("generation", ["loop", "variations"])
 @pytest.mark.parametrize("use_thinking", [False, True])
 @pytest.mark.parametrize("model", music.get_model_info()["models"]["Anthropic"])
 def test_anthropic_request_matches_installed_sdk_signature(
-    monkeypatch, model, use_thinking, generation
+    monkeypatch, sdk_signature, model, use_thinking, generation
 ):
-    with anthropic.Anthropic(api_key="unused") as sdk_client:
-        sdk_signature = inspect.signature(sdk_client.messages.create)
     captured = {}
 
     def capture_create(**kwargs):

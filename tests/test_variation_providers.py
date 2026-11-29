@@ -262,9 +262,10 @@ def _fake_gemini_variations(monkeypatch, model_config):
         usage_metadata=None,
     )
     client = SimpleNamespace(
+        close=Mock(),
         models=SimpleNamespace(
             generate_content=lambda **kwargs: calls.append(kwargs) or response
-        )
+        ),
     )
     monkeypatch.setattr(google, "initialize_gemini_client", lambda **kwargs: client)
     monkeypatch.setattr(

@@ -37,12 +37,14 @@ def _thinking_off_request(provider, model, generation, monkeypatch):
         module = anthropic
     elif provider == "Google":
         client = SimpleNamespace(
-            models=SimpleNamespace(generate_content=_capture(calls))
+            close=Mock(), models=SimpleNamespace(generate_content=_capture(calls))
         )
         monkeypatch.setattr(google, "initialize_gemini_client", lambda **kwargs: client)
         module = google
     else:
-        client = SimpleNamespace(responses=SimpleNamespace(parse=_capture(calls)))
+        client = SimpleNamespace(
+            close=Mock(), responses=SimpleNamespace(parse=_capture(calls))
+        )
         monkeypatch.setattr(openai, "initialize_openai_client", lambda **kwargs: client)
         module = openai
 

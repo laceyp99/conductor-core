@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+from contextlib import closing
 from typing import TYPE_CHECKING, NoReturn, cast
 
 if TYPE_CHECKING:
@@ -151,10 +152,6 @@ def loop_gen(
     effort_options = model_config.get("effort_options") or []
     effort = _resolve_discrete_effort(model, effort_options, use_thinking, effort)
 
-    client = initialize_gemini_client(
-        api_key=api_key,
-        **({"timeout": request_timeout} if request_timeout is not None else {}),
-    )
     assert types is not None
     assert genai_errors is not None
     assert httpx2 is not None
@@ -191,14 +188,24 @@ def loop_gen(
             ),
         )
 
-    try:
-        response = client.models.generate_content(
-            model=model,
-            contents=prompt,
-            config=config,
+    with closing(
+        initialize_gemini_client(
+            api_key=api_key,
+            **({"timeout": request_timeout} if request_timeout is not None else {}),
         )
-    except (genai_errors.APIError, httpx2.TimeoutException, httpx2.NetworkError) as exc:
-        _raise_google_error(exc, "request")
+    ) as client:
+        try:
+            response = client.models.generate_content(
+                model=model,
+                contents=prompt,
+                config=config,
+            )
+        except (
+            genai_errors.APIError,
+            httpx2.TimeoutException,
+            httpx2.NetworkError,
+        ) as exc:
+            _raise_google_error(exc, "request")
     content, thinking_content = process_output(response)
     midi_loop = objects.Loop.model_validate_json(content)
 
@@ -234,10 +241,6 @@ def variations_gen(
     effort_options = model_config.get("effort_options") or []
     effort = _resolve_discrete_effort(model, effort_options, use_thinking, effort)
 
-    client = initialize_gemini_client(
-        api_key=api_key,
-        **({"timeout": request_timeout} if request_timeout is not None else {}),
-    )
     assert types is not None
     assert genai_errors is not None
     assert httpx2 is not None
@@ -266,14 +269,24 @@ def variations_gen(
                 include_thoughts=True,
             ),
         )
-    try:
-        response = client.models.generate_content(
-            model=model,
-            contents=prompt,
-            config=config,
+    with closing(
+        initialize_gemini_client(
+            api_key=api_key,
+            **({"timeout": request_timeout} if request_timeout is not None else {}),
         )
-    except (genai_errors.APIError, httpx2.TimeoutException, httpx2.NetworkError) as exc:
-        _raise_google_error(exc, "request")
+    ) as client:
+        try:
+            response = client.models.generate_content(
+                model=model,
+                contents=prompt,
+                config=config,
+            )
+        except (
+            genai_errors.APIError,
+            httpx2.TimeoutException,
+            httpx2.NetworkError,
+        ) as exc:
+            _raise_google_error(exc, "request")
     content, thinking_content = process_output(response)
     collection = VariationCollection.model_validate_json(content)
     messages: list[ProviderMessage] = [

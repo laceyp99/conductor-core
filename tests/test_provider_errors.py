@@ -69,7 +69,9 @@ def test_google_normalizes_transport_errors(
         def call():
             return google_api.initialize_gemini_client(api_key="test-key")
     else:
-        client = SimpleNamespace(models=SimpleNamespace(generate_content=fail))
+        client = SimpleNamespace(
+            close=Mock(), models=SimpleNamespace(generate_content=fail)
+        )
         monkeypatch.setattr(
             google_api, "initialize_gemini_client", lambda **kwargs: client
         )
@@ -241,9 +243,10 @@ def test_google_request_normalizes_rate_limit_error(monkeypatch):
 
     original = GoogleAPIError(429)
     client = SimpleNamespace(
+        close=Mock(),
         models=SimpleNamespace(
             generate_content=lambda **kwargs: (_ for _ in ()).throw(original)
-        )
+        ),
     )
     monkeypatch.setattr(
         google_api, "genai_errors", SimpleNamespace(APIError=GoogleAPIError)
