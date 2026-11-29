@@ -18,25 +18,10 @@ from conductor_core.providers import ollama
 CAPABILITIES = {"extended_thinking": True, "effort_options": []}
 
 
-def _loop_payload():
-    bar = {
-        "num": 1,
-        "notes": [
-            {
-                "pitch": "C",
-                "octave": 4,
-                "velocity": 100,
-                "time": {"start_beat": 1, "duration": 1},
-            }
-        ],
-    }
-    return {f"Bar_{number}": {**bar, "num": number} for number in range(1, 5)}
-
-
-def _content(generation):
+def _content(sample_loop, generation):
     if generation == "loop":
-        return json.dumps(_loop_payload())
-    return json.dumps({"variations": [_loop_payload()]})
+        return sample_loop.model_dump_json()
+    return json.dumps({"variations": [sample_loop.model_dump()]})
 
 
 def _generate(monkeypatch, generation, completion):
@@ -94,12 +79,14 @@ def test_context_error_message_without_token_counts():
 
 
 @pytest.mark.parametrize("generation", ["loop", "variations"])
-def test_ollama_stop_response_is_unchanged(monkeypatch, generation):
+def test_ollama_stop_response_is_unchanged(monkeypatch, generation, sample_loop):
     completion = SimpleNamespace(
         done_reason="stop",
         prompt_eval_count=10,
         eval_count=20,
-        message=SimpleNamespace(content=_content(generation), thinking=None),
+        message=SimpleNamespace(
+            content=_content(sample_loop, generation), thinking=None
+        ),
     )
 
     result, _ = _generate(monkeypatch, generation, completion)
@@ -113,10 +100,14 @@ def test_context_error_is_public():
 
 
 @pytest.mark.parametrize("generation", ["loop", "variations"])
-def test_ollama_default_request_leaves_num_ctx_to_ollama(monkeypatch, generation):
+def test_ollama_default_request_leaves_num_ctx_to_ollama(
+    monkeypatch, generation, sample_loop
+):
     completion = SimpleNamespace(
         done_reason="stop",
-        message=SimpleNamespace(content=_content(generation), thinking=None),
+        message=SimpleNamespace(
+            content=_content(sample_loop, generation), thinking=None
+        ),
     )
 
     _, calls = _generate(monkeypatch, generation, completion)
@@ -125,12 +116,14 @@ def test_ollama_default_request_leaves_num_ctx_to_ollama(monkeypatch, generation
 
 
 @pytest.mark.parametrize("generation", ["generate_midi", "generate_variations"])
-def test_routing_forwards_ollama_num_ctx(monkeypatch, generation):
+def test_routing_forwards_ollama_num_ctx(monkeypatch, generation, sample_loop):
     calls = []
     completion = SimpleNamespace(
         done_reason="stop",
         message=SimpleNamespace(
-            content=_content("loop" if generation == "generate_midi" else "var"),
+            content=_content(
+                sample_loop, "loop" if generation == "generate_midi" else "var"
+            ),
             thinking=None,
         ),
     )

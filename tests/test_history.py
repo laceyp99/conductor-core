@@ -920,16 +920,26 @@ def test_enforce_limit_does_not_delete_active_workspace(tmp_path, monkeypatch):
     assert {path.name for path in root.iterdir()} == {"gen_active"}
 
 
-def test_filesystem_artifact_store_enforces_its_own_limit(tmp_path, monkeypatch):
+@pytest.mark.parametrize(
+    ("limit", "expected_directories"),
+    [
+        pytest.param(1, {"gen_03"}, id="keep-one"),
+        pytest.param(2, {"gen_02", "gen_03"}, id="keep-two"),
+        pytest.param(None, {"gen_01", "gen_02", "gen_03"}, id="unlimited"),
+    ],
+)
+def test_filesystem_artifact_store_retains_expected_generations(
+    tmp_path, monkeypatch, limit, expected_directories
+):
     root = tmp_path / "generations"
-    store = history.FilesystemArtifactStore(root, max_generations=2)
-    ids = iter(["oldest", "middle", "newest"])
+    store = history.FilesystemArtifactStore(root, max_generations=limit)
+    ids = iter(["01", "02", "03"])
     monkeypatch.setattr(history, "_generate_id", lambda: next(ids))
 
     for index in range(3):
         workspace = store.create_generation_workspace()
-        _write_binary_file(Path(workspace.midi_path), b"midi")
-        store.finalize_generation(
+        _write_binary_file(Path(workspace.midi_path), workspace.id.encode())
+        metadata = store.finalize_generation(
             workspace=workspace,
             prompt=f"prompt {index}",
             key="C",
@@ -939,29 +949,9 @@ def test_filesystem_artifact_store_enforces_its_own_limit(tmp_path, monkeypatch)
             temperature=0.0,
         )
 
-    assert {path.name for path in root.iterdir()} == {"gen_middle", "gen_newest"}
-
-
-def test_filesystem_artifact_store_allows_unlimited_history(tmp_path, monkeypatch):
-    root = tmp_path / "generations"
-    store = history.FilesystemArtifactStore(root, max_generations=None)
-    ids = iter(["one", "two", "three"])
-    monkeypatch.setattr(history, "_generate_id", lambda: next(ids))
-
-    for index in range(3):
-        workspace = store.create_generation_workspace()
-        _write_binary_file(Path(workspace.midi_path), b"midi")
-        store.finalize_generation(
-            workspace=workspace,
-            prompt=f"prompt {index}",
-            key="C",
-            scale="major",
-            model="model",
-            provider="OpenAI",
-            temperature=0.0,
-        )
-
-    assert {path.name for path in root.iterdir()} == {"gen_one", "gen_two", "gen_three"}
+    assert store.max_generations == limit
+    assert {path.name for path in root.iterdir()} == expected_directories
+    assert Path(metadata.midi_path).read_bytes() == b"03"
 
 
 @pytest.mark.parametrize("max_generations", [0, -1])
@@ -975,43 +965,6 @@ def test_filesystem_artifact_store_rejects_non_positive_limit(
             tmp_path / "generations",
             max_generations=max_generations,
         )
-
-
-@pytest.mark.parametrize("max_generations", [None, 1])
-def test_filesystem_artifact_store_accepts_supported_limits(tmp_path, max_generations):
-    store = history.FilesystemArtifactStore(
-        tmp_path / "generations",
-        max_generations=max_generations,
-    )
-
-    assert store.max_generations == max_generations
-
-
-def test_filesystem_artifact_store_keeps_newest_generation_with_limit_one(
-    tmp_path, monkeypatch
-):
-    root = tmp_path / "generations"
-    store = history.FilesystemArtifactStore(root, max_generations=1)
-    ids = iter(["oldest", "newest"])
-    monkeypatch.setattr(history, "_generate_id", lambda: next(ids))
-
-    metadata = None
-    for index in range(2):
-        workspace = store.create_generation_workspace()
-        _write_binary_file(Path(workspace.midi_path), b"midi")
-        metadata = store.finalize_generation(
-            workspace=workspace,
-            prompt=f"prompt {index}",
-            key="C",
-            scale="major",
-            model="model",
-            provider="OpenAI",
-            temperature=0.0,
-        )
-
-    assert metadata is not None
-    assert {path.name for path in root.iterdir()} == {"gen_newest"}
-    assert Path(metadata.midi_path).exists()
 
 
 def test_history_count_and_clear_history_reflect_saved_generations(

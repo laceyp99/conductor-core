@@ -64,26 +64,6 @@ def test_direct_cloud_adapter_rejects_effort_not_supported_by_model(
     initialize_client.assert_not_called()
 
 
-def _loop_payload():
-    bar = {
-        "num": 1,
-        "notes": [
-            {
-                "pitch": "C",
-                "octave": 4,
-                "velocity": 100,
-                "time": {"start_beat": 1, "duration": 1},
-            }
-        ],
-    }
-    return {
-        "Bar_1": bar,
-        "Bar_2": {**bar, "num": 2},
-        "Bar_3": {**bar, "num": 3},
-        "Bar_4": {**bar, "num": 4},
-    }
-
-
 def _fail_save_messages(*args, **kwargs):
     raise AssertionError("provider adapters should not write message logs")
 
@@ -149,11 +129,13 @@ def _anthropic_tool_block(index, name, payload):
 
 
 @pytest.mark.parametrize("generation", ["loop_gen", "variations_gen"])
-def test_claude_generation_rejects_multiple_tool_calls(monkeypatch, generation):
+def test_claude_generation_rejects_multiple_tool_calls(
+    monkeypatch, generation, sample_loop
+):
     tool_name = (
         "build_MIDI_loop" if generation == "loop_gen" else "build_MIDI_variations"
     )
-    payload = _loop_payload()
+    payload = sample_loop.model_dump()
     if generation == "variations_gen":
         payload = {"variations": [payload]}
     payload_json = json.dumps(payload)
@@ -179,9 +161,9 @@ def test_claude_generation_rejects_multiple_tool_calls(monkeypatch, generation):
     client.close.assert_called_once_with()
 
 
-def test_claude_streaming_preserves_fragmented_tool_json_and_other_blocks():
+def test_claude_streaming_preserves_fragmented_tool_json_and_other_blocks(sample_loop):
     tool_name = "build_MIDI_loop"
-    payload_json = json.dumps(_loop_payload())
+    payload_json = sample_loop.model_dump_json()
     completion = [
         SimpleNamespace(
             type="content_block_start",
@@ -214,8 +196,8 @@ def test_claude_streaming_preserves_fragmented_tool_json_and_other_blocks():
     assert output["text"] == "music"
 
 
-def test_claude_streaming_rejects_unexpected_tool_name():
-    completion = _anthropic_tool_block(4, "other_tool", json.dumps(_loop_payload()))
+def test_claude_streaming_rejects_unexpected_tool_name(sample_loop):
+    completion = _anthropic_tool_block(4, "other_tool", sample_loop.model_dump_json())
 
     with pytest.raises(
         ValueError,
@@ -485,9 +467,11 @@ def test_gemini_process_output_rejects_missing_parts():
         gemini_api.process_output(response)
 
 
-def test_claude_loop_gen_omits_cache_control_for_short_system_prompt(monkeypatch):
+def test_claude_loop_gen_omits_cache_control_for_short_system_prompt(
+    monkeypatch, sample_loop
+):
     captured = {}
-    payload = json.dumps(_loop_payload())
+    payload = sample_loop.model_dump_json()
 
     def fake_create(**kwargs):
         captured.update(kwargs)
@@ -515,9 +499,11 @@ def test_claude_loop_gen_omits_cache_control_for_short_system_prompt(monkeypatch
     assert cost > 0
 
 
-def test_claude_loop_gen_adds_cache_control_for_large_system_prompt(monkeypatch):
+def test_claude_loop_gen_adds_cache_control_for_large_system_prompt(
+    monkeypatch, sample_loop
+):
     captured = {}
-    payload = json.dumps(_loop_payload())
+    payload = sample_loop.model_dump_json()
 
     def fake_create(**kwargs):
         captured.update(kwargs)
@@ -538,9 +524,9 @@ def test_claude_loop_gen_adds_cache_control_for_large_system_prompt(monkeypatch)
     assert captured["system"][0]["cache_control"] == {"type": "ephemeral"}
 
 
-def test_claude_opus_5_uses_adaptive_thinking_and_effort(monkeypatch):
+def test_claude_opus_5_uses_adaptive_thinking_and_effort(monkeypatch, sample_loop):
     captured = {}
-    payload = json.dumps(_loop_payload())
+    payload = sample_loop.model_dump_json()
 
     def fake_create(**kwargs):
         captured.update(kwargs)
@@ -609,9 +595,9 @@ def test_claude_always_on_thinking_never_forces_the_output_tool(
         assert request["output_config"] == {"effort": "max"}
 
 
-def test_claude_sonnet_5_5_thinking_off_uses_between_tools(monkeypatch):
+def test_claude_sonnet_5_5_thinking_off_uses_between_tools(monkeypatch, sample_loop):
     captured = {}
-    payload = json.dumps(_loop_payload())
+    payload = sample_loop.model_dump_json()
 
     def fake_create(**kwargs):
         captured.update(kwargs)
@@ -717,14 +703,16 @@ def test_claude_thinking_off_always_forces_the_output_tool(
     assert request.get("thinking", {"type": "disabled"}) == {"type": "disabled"}
 
 
-def test_gemini_disabled_thinking_uses_lowest_effort(monkeypatch):
+def test_gemini_disabled_thinking_uses_lowest_effort(monkeypatch, sample_loop):
     captured = {}
     response = SimpleNamespace(
         candidates=[
             SimpleNamespace(
                 content=SimpleNamespace(
                     parts=[
-                        SimpleNamespace(text=json.dumps(_loop_payload()), thought=False)
+                        SimpleNamespace(
+                            text=sample_loop.model_dump_json(), thought=False
+                        )
                     ]
                 )
             )
@@ -769,7 +757,7 @@ def test_gemini_disabled_thinking_uses_lowest_effort(monkeypatch):
     [(False, 128), (True, 32768)],
 )
 def test_gemini_budget_thinking_uses_metadata_bounds(
-    monkeypatch, use_thinking, expected_budget
+    monkeypatch, use_thinking, expected_budget, sample_loop
 ):
     captured = {}
     response = SimpleNamespace(
@@ -777,7 +765,9 @@ def test_gemini_budget_thinking_uses_metadata_bounds(
             SimpleNamespace(
                 content=SimpleNamespace(
                     parts=[
-                        SimpleNamespace(text=json.dumps(_loop_payload()), thought=False)
+                        SimpleNamespace(
+                            text=sample_loop.model_dump_json(), thought=False
+                        )
                     ]
                 )
             )
@@ -808,9 +798,9 @@ def test_gemini_budget_thinking_uses_metadata_bounds(
 
 
 @pytest.mark.parametrize("use_thinking", [False, True, None])
-def test_claude_budget_thinking_respects_toggle(monkeypatch, use_thinking):
+def test_claude_budget_thinking_respects_toggle(monkeypatch, use_thinking, sample_loop):
     captured = {}
-    payload = json.dumps(_loop_payload())
+    payload = sample_loop.model_dump_json()
 
     def fake_create(**kwargs):
         captured.update(kwargs)
@@ -875,8 +865,8 @@ def test_direct_disabled_thinking_ignores_invalid_effort(
         assert captured["output_config"] == {"effort": "low"}
 
 
-def test_ollama_loop_gen_accepts_missing_thinking(monkeypatch):
-    payload = json.dumps(_loop_payload())
+def test_ollama_loop_gen_accepts_missing_thinking(monkeypatch, sample_loop):
+    payload = sample_loop.model_dump_json()
     completion = SimpleNamespace(message=SimpleNamespace(content=payload))
     fake_client = SimpleNamespace(close=Mock(), chat=lambda **kwargs: completion)
 
@@ -895,14 +885,16 @@ def test_ollama_loop_gen_accepts_missing_thinking(monkeypatch):
     assert cost == 0
 
 
-def test_gemini_loop_gen_omits_unsupported_temperature(monkeypatch):
+def test_gemini_loop_gen_omits_unsupported_temperature(monkeypatch, sample_loop):
     captured = {}
     response = SimpleNamespace(
         candidates=[
             SimpleNamespace(
                 content=SimpleNamespace(
                     parts=[
-                        SimpleNamespace(text=json.dumps(_loop_payload()), thought=False)
+                        SimpleNamespace(
+                            text=sample_loop.model_dump_json(), thought=False
+                        )
                     ]
                 )
             )
@@ -1015,8 +1007,8 @@ def test_claude_unsupported_thinking_warns_once(monkeypatch, caplog):
     assert "thinking" not in calls[0]
 
 
-def test_gemini_loop_gen_returns_null_cost_without_usage(monkeypatch):
-    payload = json.dumps(_loop_payload())
+def test_gemini_loop_gen_returns_null_cost_without_usage(monkeypatch, sample_loop):
+    payload = sample_loop.model_dump_json()
     response = SimpleNamespace(
         candidates=[
             SimpleNamespace(
@@ -1043,8 +1035,8 @@ def test_gemini_loop_gen_returns_null_cost_without_usage(monkeypatch):
     assert cost is None
 
 
-def test_claude_loop_gen_returns_null_cost_without_usage(monkeypatch):
-    payload = json.dumps(_loop_payload())
+def test_claude_loop_gen_returns_null_cost_without_usage(monkeypatch, sample_loop):
+    payload = sample_loop.model_dump_json()
     completion = _anthropic_completion(payload)
     completion.events = [
         event for event in completion.events if event.type != "message_start"

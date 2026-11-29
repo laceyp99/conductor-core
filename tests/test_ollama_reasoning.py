@@ -21,21 +21,6 @@ def test_ollama_rejects_unknown_reasoning_effort(effort):
         ollama._thinking_option(capabilities, True, effort)
 
 
-def _loop_payload():
-    bar = {
-        "num": 1,
-        "notes": [
-            {
-                "pitch": "C",
-                "octave": 4,
-                "velocity": 100,
-                "time": {"start_beat": 1, "duration": 1},
-            }
-        ],
-    }
-    return {f"Bar_{number}": {**bar, "num": number} for number in range(1, 5)}
-
-
 @pytest.mark.parametrize("generation", ["loop", "variations"])
 @pytest.mark.parametrize("effort", ["high", None, "unsupported"])
 @pytest.mark.parametrize(
@@ -47,10 +32,10 @@ def _loop_payload():
     ],
 )
 def test_direct_ollama_thinking_off_ignores_requested_effort(
-    monkeypatch, generation, effort, thinking_off, effort_options, expected
+    monkeypatch, generation, effort, thinking_off, effort_options, expected, sample_loop
 ):
     calls = []
-    payload = _loop_payload()
+    payload = sample_loop.model_dump()
     if generation == "variations":
         payload = {"variations": [payload]}
     completion = SimpleNamespace(message=SimpleNamespace(content=json.dumps(payload)))
@@ -82,10 +67,10 @@ def test_direct_ollama_thinking_off_ignores_requested_effort(
 @pytest.mark.parametrize("generation", ["loop", "variations"])
 @pytest.mark.parametrize("effort", ["high", "unsupported"])
 def test_direct_ollama_thinking_enabled_validates_effort(
-    monkeypatch, generation, effort
+    monkeypatch, generation, effort, sample_loop
 ):
     calls = []
-    payload = _loop_payload()
+    payload = sample_loop.model_dump()
     if generation == "variations":
         payload = {"variations": [payload]}
     completion = SimpleNamespace(message=SimpleNamespace(content=json.dumps(payload)))
@@ -231,15 +216,21 @@ def test_ollama_status_discovers_effort_levels_from_raw_show(monkeypatch):
     ],
 )
 def test_ollama_generation_passes_supported_think_values(
-    monkeypatch, generation, model_capabilities, use_thinking, effort, expected
+    monkeypatch,
+    generation,
+    model_capabilities,
+    use_thinking,
+    effort,
+    expected,
+    sample_loop,
 ):
     calls = []
-    loop_json = json.dumps(_loop_payload())
+    loop_json = sample_loop.model_dump_json()
     completion = SimpleNamespace(
         message=SimpleNamespace(
             content=loop_json
             if generation == "loop"
-            else json.dumps({"variations": [_loop_payload()]}),
+            else json.dumps({"variations": [sample_loop.model_dump()]}),
             thinking="private reasoning",
         )
     )
@@ -315,11 +306,11 @@ def test_ollama_status_return_keys(monkeypatch):
     assert isinstance(status.host, str)
 
 
-def test_ollama_effort_levels_are_forwarded_by_both_adapters(monkeypatch):
+def test_ollama_effort_levels_are_forwarded_by_both_adapters(monkeypatch, sample_loop):
     loop_calls = []
     variations_calls = []
-    loop_content = json.dumps(_loop_payload())
-    variations_content = json.dumps({"variations": [_loop_payload()]})
+    loop_content = sample_loop.model_dump_json()
+    variations_content = json.dumps({"variations": [sample_loop.model_dump()]})
     loop_client = SimpleNamespace(
         close=Mock(),
         chat=lambda **kwargs: (
@@ -532,13 +523,15 @@ def test_model_status_rejects_other_tags_and_namespaces(
 
 
 @pytest.mark.parametrize("generator", ["generate_midi", "generate_variations"])
-def test_ollama_routing_accepts_untagged_installed_model(monkeypatch, generator):
+def test_ollama_routing_accepts_untagged_installed_model(
+    monkeypatch, generator, sample_loop
+):
     model_info = {"models": {"OpenAI": {}, "Google": {}, "Anthropic": {}}}
     monkeypatch.setattr(routing, "get_model_info", lambda: model_info)
     content = (
-        json.dumps(_loop_payload())
+        sample_loop.model_dump_json()
         if generator == "generate_midi"
-        else json.dumps({"variations": [_loop_payload()]})
+        else json.dumps({"variations": [sample_loop.model_dump()]})
     )
     chats = []
     client = _counting_client(["tiny:latest"], [])

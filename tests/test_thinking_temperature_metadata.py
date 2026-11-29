@@ -90,33 +90,18 @@ def test_model_metadata_rejects_invalid_temperature_fields(fields):
         music._validate_model_info(model_info)
 
 
-def _loop_payload():
-    bar = {
-        "num": 1,
-        "notes": [
-            {
-                "pitch": "C",
-                "octave": 4,
-                "velocity": 100,
-                "time": {"start_beat": 1, "duration": 1},
-            }
-        ],
-    }
-    return {f"Bar_{number}": {**bar, "num": number} for number in range(1, 5)}
-
-
 @pytest.mark.parametrize("generation", ["loop", "variations"])
 def test_ollama_thinking_fixed_temperature_matches_adapter_request(
-    monkeypatch, generation
+    monkeypatch, generation, sample_loop
 ):
     pytest.importorskip("ollama")
     from conductor_core.providers import ollama
 
     calls = []
     content = (
-        json.dumps(_loop_payload())
+        sample_loop.model_dump_json()
         if generation == "loop"
-        else json.dumps({"variations": [_loop_payload()]})
+        else json.dumps({"variations": [sample_loop.model_dump()]})
     )
     completion = SimpleNamespace(message=SimpleNamespace(content=content))
     client = SimpleNamespace(
