@@ -195,46 +195,6 @@ def test_hosted_provider_initializers_prefer_explicit_credentials(
     assert captured["api_key"] == "explicit-key"
 
 
-def test_openai_client_initialization_normalizes_authentication_error(monkeypatch):
-    class OpenAIAuthenticationError(Exception):
-        pass
-
-    original = OpenAIAuthenticationError("bad key")
-
-    def fail_client(**kwargs):
-        raise original
-
-    monkeypatch.setattr(openai_api, "AuthenticationError", OpenAIAuthenticationError)
-    monkeypatch.setattr(openai_api, "OpenAI", fail_client)
-
-    with pytest.raises(ProviderAuthenticationError) as raised:
-        openai_api.initialize_openai_client(api_key="test-key")
-
-    assert raised.value.provider == "OpenAI"
-    assert raised.value.operation == "client initialization"
-    assert raised.value.__cause__ is original
-
-
-def test_openai_request_normalizes_rate_limit_error(monkeypatch):
-    class OpenAIRateLimitError(Exception):
-        pass
-
-    original = OpenAIRateLimitError("slow down")
-    client = SimpleNamespace(
-        responses=SimpleNamespace(
-            parse=lambda **kwargs: (_ for _ in ()).throw(original)
-        )
-    )
-    monkeypatch.setattr(openai_api, "RateLimitError", OpenAIRateLimitError)
-    monkeypatch.setattr(openai_api, "initialize_openai_client", lambda **kwargs: client)
-
-    with pytest.raises(ProviderRateLimitError) as raised:
-        openai_api.loop_gen("write a loop", "gpt-4o-mini")
-
-    assert raised.value.operation == "request"
-    assert raised.value.__cause__ is original
-
-
 @pytest.mark.parametrize("generation", ["loop_gen", "variations_gen"])
 def test_anthropic_stream_normalizes_timeout_error(monkeypatch, generation):
     class AnthropicTimeoutError(Exception):

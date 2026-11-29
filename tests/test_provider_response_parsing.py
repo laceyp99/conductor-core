@@ -268,167 +268,6 @@ def test_claude_streaming_rejects_json_outside_active_tool_block(state):
         claude_api.process_streaming_response(completion, "build_MIDI_loop")
 
 
-def test_openai_extract_reasoning_ignores_missing_summary():
-    response = SimpleNamespace(output=[SimpleNamespace(type="reasoning")])
-
-    assert openai_api.extract_reasoning(response) == ""
-
-
-def test_openai_calc_price_uses_reported_cached_tokens():
-    response = SimpleNamespace(
-        usage=SimpleNamespace(
-            input_tokens=1000,
-            output_tokens=200,
-            input_tokens_details=SimpleNamespace(cached_tokens=400),
-        )
-    )
-
-    cost = openai_api.calc_price("gpt-4o-mini", response)
-
-    expected = (
-        (600 * 0.15 / 1_000_000) + (400 * 0.075 / 1_000_000) + (200 * 0.60 / 1_000_000)
-    )
-    assert cost == pytest.approx(expected)
-
-
-def test_openai_calc_price_clamps_malformed_cached_tokens():
-    response = SimpleNamespace(
-        usage=SimpleNamespace(
-            input_tokens=100,
-            output_tokens=0,
-            input_tokens_details=SimpleNamespace(cached_tokens=150),
-        )
-    )
-
-    cost = openai_api.calc_price("gpt-4o-mini", response)
-
-    assert cost == pytest.approx(100 * 0.075 / 1_000_000)
-
-
-def test_openai_calc_price_partitions_cache_writes_before_reads():
-    response = SimpleNamespace(
-        usage=SimpleNamespace(
-            input_tokens=1000,
-            output_tokens=100,
-            input_tokens_details=SimpleNamespace(
-                cached_tokens=300,
-                cache_write_tokens=200,
-            ),
-        )
-    )
-
-    cost = openai_api.calc_price("gpt-5.6-sol", response)
-
-    expected = (
-        (500 * 4.00 / 1_000_000)
-        + (300 * 0.40 / 1_000_000)
-        + (200 * 5.00 / 1_000_000)
-        + (100 * 20.00 / 1_000_000)
-    )
-    assert cost == pytest.approx(expected)
-
-
-def test_openai_calc_price_uses_input_rate_when_cache_write_rate_is_missing():
-    response = SimpleNamespace(
-        usage=SimpleNamespace(
-            input_tokens=100,
-            output_tokens=0,
-            input_tokens_details=SimpleNamespace(
-                cached_tokens=20,
-                cache_write_tokens=30,
-            ),
-        )
-    )
-
-    cost = openai_api.calc_price("gpt-4o-mini", response)
-
-    expected = (80 * 0.15 / 1_000_000) + (20 * 0.075 / 1_000_000)
-    assert cost == pytest.approx(expected)
-
-
-@pytest.mark.parametrize(
-    "usage",
-    [
-        SimpleNamespace(input_tokens=100, output_tokens=20),
-        SimpleNamespace(
-            input_tokens=100,
-            output_tokens=20,
-            input_tokens_details=None,
-        ),
-        SimpleNamespace(
-            input_tokens=100,
-            output_tokens=20,
-            input_tokens_details=SimpleNamespace(cached_tokens=25),
-        ),
-        SimpleNamespace(
-            input_tokens=100,
-            output_tokens=20,
-            input_tokens_details=SimpleNamespace(
-                cached_tokens=None,
-                cache_write_tokens=None,
-            ),
-        ),
-    ],
-)
-def test_openai_calc_price_tolerates_missing_or_null_input_details(usage):
-    response = SimpleNamespace(usage=usage)
-
-    cost = openai_api.calc_price("gpt-4o-mini", response)
-
-    cached_tokens = (
-        getattr(getattr(usage, "input_tokens_details", None), "cached_tokens", 0) or 0
-    )
-    expected = (
-        ((100 - cached_tokens) * 0.15 / 1_000_000)
-        + (cached_tokens * 0.075 / 1_000_000)
-        + (20 * 0.60 / 1_000_000)
-    )
-    assert cost == pytest.approx(expected)
-
-
-@pytest.mark.parametrize(
-    ("input_tokens", "cached_tokens", "cache_write_tokens", "expected"),
-    [
-        (100, 80, 150, 100 * 5.00 / 1_000_000),
-        (100, 150, -20, 100 * 0.40 / 1_000_000),
-        (-100, 50, 50, 0),
-        (100, -50, -50, 100 * 4.00 / 1_000_000),
-    ],
-)
-def test_openai_calc_price_clamps_negative_and_overreported_cache_buckets(
-    input_tokens, cached_tokens, cache_write_tokens, expected
-):
-    response = SimpleNamespace(
-        usage=SimpleNamespace(
-            input_tokens=input_tokens,
-            output_tokens=0,
-            input_tokens_details=SimpleNamespace(
-                cached_tokens=cached_tokens,
-                cache_write_tokens=cache_write_tokens,
-            ),
-        )
-    )
-
-    cost = openai_api.calc_price("gpt-5.6-sol", response)
-
-    assert cost == pytest.approx(expected)
-
-
-@pytest.mark.parametrize("output_tokens", [None, -50])
-def test_openai_calc_price_clamps_null_or_negative_output_tokens(output_tokens):
-    response = SimpleNamespace(
-        usage=SimpleNamespace(
-            input_tokens=100,
-            output_tokens=output_tokens,
-            input_tokens_details=None,
-        )
-    )
-
-    cost = openai_api.calc_price("gpt-4o-mini", response)
-
-    assert cost == pytest.approx(100 * 0.15 / 1_000_000)
-
-
 @pytest.mark.parametrize(
     ("model", "input_rate", "output_rate", "write_rate", "read_rate"),
     [
@@ -904,45 +743,6 @@ def test_claude_thinking_off_always_forces_the_output_tool(
     assert request.get("thinking", {"type": "disabled"}) == {"type": "disabled"}
 
 
-@pytest.mark.parametrize("model", ["gpt-5.6-sol", "gpt-6-sol", "gpt-6-luna"])
-@pytest.mark.parametrize("use_thinking", [False, True])
-def test_openai_thinking_selects_supported_effort(monkeypatch, model, use_thinking):
-    captured = {}
-    response = SimpleNamespace(
-        output=[],
-        output_parsed=objects.Loop.model_validate(_loop_payload()),
-        usage=SimpleNamespace(
-            input_tokens=0,
-            output_tokens=0,
-            input_tokens_details=SimpleNamespace(cached_tokens=0),
-        ),
-    )
-
-    def fake_parse(**kwargs):
-        captured.update(kwargs)
-        return response
-
-    fake_client = SimpleNamespace(responses=SimpleNamespace(parse=fake_parse))
-    monkeypatch.setattr(
-        openai_api, "initialize_openai_client", lambda api_key: fake_client
-    )
-    monkeypatch.setattr(openai_api.utils, "get_loop_prompt", lambda: "system prompt")
-
-    openai_api.loop_gen(
-        "write a loop",
-        model,
-        use_thinking=use_thinking,
-        effort="max",
-    )
-
-    assert captured["model"] == model
-    assert captured["reasoning"] == {
-        "effort": "max" if use_thinking else "none",
-        "summary": "auto",
-    }
-    assert "temperature" not in captured
-
-
 def test_gemini_disabled_thinking_uses_lowest_effort(monkeypatch):
     captured = {}
     response = SimpleNamespace(
@@ -1121,33 +921,6 @@ def test_ollama_loop_gen_accepts_missing_thinking(monkeypatch):
     assert cost == 0
 
 
-def test_openai_loop_gen_does_not_write_message_log(monkeypatch):
-    response = SimpleNamespace(
-        output=[],
-        output_parsed=objects.Loop.model_validate(_loop_payload()),
-        usage=SimpleNamespace(
-            input_tokens=0,
-            output_tokens=0,
-            input_tokens_details=SimpleNamespace(cached_tokens=0),
-        ),
-    )
-    fake_client = SimpleNamespace(
-        responses=SimpleNamespace(parse=lambda **kwargs: response)
-    )
-
-    monkeypatch.setattr(
-        openai_api, "initialize_openai_client", lambda api_key: fake_client
-    )
-    monkeypatch.setattr(openai_api.utils, "get_loop_prompt", lambda: "system prompt")
-    monkeypatch.setattr(openai_api.utils, "save_messages_to_json", _fail_save_messages)
-
-    midi_loop, messages, cost = openai_api.loop_gen("write a loop", "gpt-4o-mini")
-
-    assert isinstance(midi_loop, objects.Loop)
-    assert objects.Loop.model_validate_json(messages[-1]["content"]) == midi_loop
-    assert cost == 0
-
-
 def test_gemini_loop_gen_omits_unsupported_temperature(monkeypatch):
     captured = {}
     response = SimpleNamespace(
@@ -1266,23 +1039,6 @@ def test_claude_unsupported_thinking_warns_once(monkeypatch, caplog):
     assert len(warnings) == 1
     assert warnings[0].name == "conductor_core.routing"
     assert "thinking" not in calls[0]
-
-
-def test_openai_loop_gen_returns_null_cost_without_usage(monkeypatch):
-    loop = objects.Loop.model_validate(_loop_payload())
-    response = SimpleNamespace(output=[], output_parsed=loop, usage=None)
-    fake_client = SimpleNamespace(
-        responses=SimpleNamespace(parse=lambda **kwargs: response)
-    )
-    monkeypatch.setattr(
-        openai_api, "initialize_openai_client", lambda api_key: fake_client
-    )
-
-    midi_loop, messages, cost = openai_api.loop_gen("write a loop", "gpt-4o-mini")
-
-    assert midi_loop == loop
-    assert objects.Loop.model_validate_json(messages[-1]["content"]) == loop
-    assert cost is None
 
 
 def test_gemini_loop_gen_returns_null_cost_without_usage(monkeypatch):

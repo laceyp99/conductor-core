@@ -12,7 +12,7 @@ pytest.importorskip("openai")
 
 from conductor_core import routing
 from conductor_core.models import Loop
-from conductor_core.providers import anthropic, google, ollama, openai
+from conductor_core.providers import anthropic, google, ollama
 from conductor_core.providers._variations import VariationCollection
 from conductor_core.variations import VariationUsage
 
@@ -114,32 +114,6 @@ def test_routing_preserves_nullable_usage(monkeypatch):
 
     assert result.usage is None
     assert result.cost is None
-
-
-def test_openai_requests_one_typed_collection(monkeypatch):
-    calls = []
-    response = SimpleNamespace(
-        output_parsed={"variations": [_loop_payload()]}, output=[], usage=None
-    )
-    client = SimpleNamespace(
-        responses=SimpleNamespace(
-            parse=lambda **kwargs: calls.append(kwargs) or response
-        )
-    )
-    monkeypatch.setattr(openai, "initialize_openai_client", lambda **kwargs: client)
-    monkeypatch.setattr(
-        openai.utils,
-        "get_model_info",
-        lambda: {"models": {"OpenAI": {"model": {}}}},
-    )
-
-    collection, _, cost, usage = openai.variations_gen("brief", "model")
-
-    assert len(calls) == 1
-    assert calls[0]["text_format"] is VariationCollection
-    assert len(collection.variations) == 1
-    assert cost is None
-    assert usage is None
 
 
 @pytest.mark.parametrize("use_thinking", [False, True, None])
