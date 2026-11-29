@@ -217,205 +217,71 @@ def test_generate_midi_routes_to_ollama_and_forwards_temperature(monkeypatch):
     }
 
 
-def test_generate_midi_routes_to_openai_and_forwards_effort(monkeypatch):
-    captured = {}
-
-    monkeypatch.setattr(
-        runs,
-        "get_model_info",
-        lambda: {
-            "models": {
-                "OpenAI": {"gpt-4o-mini": {}},
-                "Google": {},
-                "Anthropic": {},
-            }
-        },
-    )
-    ollama_status = Mock()
-    monkeypatch.setattr(runs.ollama_api, "get_model_status", ollama_status)
-
-    def fake_loop_gen(
-        prompt,
-        model,
-        temp=0.0,
-        use_thinking=False,
-        effort=None,
-        api_key=None,
-        system_prompt=None,
-        request_timeout=None,
-    ):
-        captured.update(
-            {
-                "prompt": prompt,
-                "model": model,
-                "temp": temp,
-                "use_thinking": use_thinking,
-                "effort": effort,
-                "api_key": api_key,
-                "system_prompt": system_prompt,
-            }
-        )
-        return "loop", ["message"], 1.25
-
-    monkeypatch.setattr(runs.openai_api, "loop_gen", fake_loop_gen)
-
-    result = runs.generate_midi(
-        "gpt-4o-mini",
-        "write a loop",
-        temp=0.2,
-        use_thinking=True,
-        effort="high",
-        provider_credentials=ProviderCredentials(openai_api_key="openai-key"),
-        system_prompt="system",
-    )
-
-    assert result == runs.LoopProviderResult(
-        loop="loop", messages=["message"], cost=1.25, provider="OpenAI"
-    )
-    assert captured == {
-        "prompt": "write a loop",
-        "model": "gpt-4o-mini",
-        "temp": 0.2,
-        "use_thinking": True,
-        "effort": "high",
-        "api_key": "openai-key",
-        "system_prompt": "system",
+@pytest.mark.parametrize(
+    ("provider", "model", "adapter", "expected_key"),
+    [
+        pytest.param(
+            "OpenAI", "openai-model", runs.openai_api, "openai-key", id="openai"
+        ),
+        pytest.param(
+            "Google", "google-model", runs.gemini_api, "google-key", id="google"
+        ),
+        pytest.param(
+            "Anthropic",
+            "anthropic-model",
+            runs.claude_api,
+            "anthropic-key",
+            id="anthropic",
+        ),
+    ],
+)
+def test_generate_midi_routes_cloud_models(
+    monkeypatch, sample_loop, provider, model, adapter, expected_key
+):
+    capabilities = {"extended_thinking": True, "effort_options": ["low", "high"]}
+    catalog = {
+        "models": {
+            "OpenAI": {"openai-model": capabilities},
+            "Google": {"google-model": capabilities},
+            "Anthropic": {"anthropic-model": capabilities},
+        }
     }
-    ollama_status.assert_not_called()
-
-
-def test_generate_midi_routes_to_gemini_and_forwards_reasoning_options(monkeypatch):
-    captured = {}
-
-    monkeypatch.setattr(
-        runs,
-        "get_model_info",
-        lambda: {
-            "models": {
-                "OpenAI": {},
-                "Google": {"gemini-2.5-pro": {}},
-                "Anthropic": {},
-            }
-        },
-    )
-    ollama_status = Mock()
-    monkeypatch.setattr(runs.ollama_api, "get_model_status", ollama_status)
-
-    def fake_loop_gen(
-        prompt,
-        model,
-        temp=0.0,
-        use_thinking=None,
-        effort=None,
-        api_key=None,
-        system_prompt=None,
-        request_timeout=None,
-    ):
-        captured.update(
-            {
-                "prompt": prompt,
-                "model": model,
-                "temp": temp,
-                "use_thinking": use_thinking,
-                "effort": effort,
-                "api_key": api_key,
-                "system_prompt": system_prompt,
-            }
-        )
-        return "loop", ["message"], 2.5
-
-    monkeypatch.setattr(runs.gemini_api, "loop_gen", fake_loop_gen)
+    monkeypatch.setattr(runs, "get_model_info", lambda: catalog)
+    messages = [{"role": "assistant", "content": "response"}]
+    generate = Mock(return_value=(sample_loop, messages, 1.25))
+    monkeypatch.setattr(adapter, "loop_gen", generate)
+    local_status = Mock()
+    monkeypatch.setattr(runs.ollama_api, "get_model_status", local_status)
 
     result = runs.generate_midi(
-        "gemini-2.5-pro",
+        model,
         "write a loop",
         temp=0.4,
         use_thinking=True,
-        effort="medium",
-        provider_credentials=ProviderCredentials(google_api_key="google-key"),
+        effort="high",
+        provider_credentials=ProviderCredentials(
+            openai_api_key="openai-key",
+            google_api_key="google-key",
+            anthropic_api_key="anthropic-key",
+        ),
         system_prompt="system",
+        request_timeout=3.0,
     )
 
-    assert result == runs.LoopProviderResult(
-        loop="loop", messages=["message"], cost=2.5, provider="Google"
-    )
-    assert captured == {
-        "prompt": "write a loop",
-        "model": "gemini-2.5-pro",
-        "temp": 0.4,
-        "use_thinking": True,
-        "effort": "medium",
-        "api_key": "google-key",
-        "system_prompt": "system",
-    }
-    ollama_status.assert_not_called()
-
-
-def test_generate_midi_routes_to_claude_and_forwards_reasoning_options(monkeypatch):
-    captured = {}
-
-    monkeypatch.setattr(
-        runs,
-        "get_model_info",
-        lambda: {
-            "models": {
-                "OpenAI": {},
-                "Google": {},
-                "Anthropic": {"claude-sonnet-4-5": {}},
-            }
-        },
-    )
-    ollama_status = Mock()
-    monkeypatch.setattr(runs.ollama_api, "get_model_status", ollama_status)
-
-    def fake_loop_gen(
-        prompt,
-        model,
-        temp=0.0,
-        use_thinking=False,
-        effort="low",
-        api_key=None,
-        system_prompt=None,
-        request_timeout=None,
-    ):
-        captured.update(
-            {
-                "prompt": prompt,
-                "model": model,
-                "temp": temp,
-                "use_thinking": use_thinking,
-                "effort": effort,
-                "api_key": api_key,
-                "system_prompt": system_prompt,
-            }
-        )
-        return "loop", ["message"], 3.75
-
-    monkeypatch.setattr(runs.claude_api, "loop_gen", fake_loop_gen)
-
-    result = runs.generate_midi(
-        "claude-sonnet-4-5",
-        "write a loop",
-        temp=0.1,
+    generate.assert_called_once_with(
+        prompt="write a loop",
+        model=model,
+        temp=0.4,
         use_thinking=True,
         effort="high",
-        provider_credentials=ProviderCredentials(anthropic_api_key="anthropic-key"),
+        api_key=expected_key,
         system_prompt="system",
+        request_timeout=3.0,
     )
-
     assert result == runs.LoopProviderResult(
-        loop="loop", messages=["message"], cost=3.75, provider="Anthropic"
+        loop=sample_loop, messages=messages, cost=1.25, provider=provider
     )
-    assert captured == {
-        "prompt": "write a loop",
-        "model": "claude-sonnet-4-5",
-        "temp": 0.1,
-        "use_thinking": True,
-        "effort": "high",
-        "api_key": "anthropic-key",
-        "system_prompt": "system",
-    }
-    ollama_status.assert_not_called()
+    local_status.assert_not_called()
 
 
 def test_generate_midi_rejects_unknown_models_when_ollama_is_unavailable(monkeypatch):
