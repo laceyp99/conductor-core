@@ -5,23 +5,6 @@ import pytest
 from conductor_core.providers import openai as openai_api
 
 
-def test_openai_calc_price_uses_reported_cached_tokens():
-    response = SimpleNamespace(
-        usage=SimpleNamespace(
-            input_tokens=1000,
-            output_tokens=200,
-            input_tokens_details=SimpleNamespace(cached_tokens=400),
-        )
-    )
-
-    cost = openai_api.calc_price("gpt-4o-mini", response)
-
-    expected = (
-        (600 * 0.15 / 1_000_000) + (400 * 0.075 / 1_000_000) + (200 * 0.60 / 1_000_000)
-    )
-    assert cost == pytest.approx(expected)
-
-
 def test_openai_calc_price_clamps_malformed_cached_tokens():
     response = SimpleNamespace(
         usage=SimpleNamespace(
@@ -78,43 +61,27 @@ def test_openai_calc_price_uses_input_rate_when_cache_write_rate_is_missing():
 
 
 @pytest.mark.parametrize(
-    "usage",
+    ("details", "expected_cost"),
     [
-        SimpleNamespace(input_tokens=100, output_tokens=20),
-        SimpleNamespace(
-            input_tokens=100,
-            output_tokens=20,
-            input_tokens_details=None,
-        ),
-        SimpleNamespace(
-            input_tokens=100,
-            output_tokens=20,
-            input_tokens_details=SimpleNamespace(cached_tokens=25),
-        ),
-        SimpleNamespace(
-            input_tokens=100,
-            output_tokens=20,
-            input_tokens_details=SimpleNamespace(
-                cached_tokens=None,
-                cache_write_tokens=None,
-            ),
+        ({}, 0.000027),
+        ({"input_tokens_details": None}, 0.000027),
+        # 75 ordinary input tokens, 25 cached reads, and 20 output tokens.
+        ({"input_tokens_details": SimpleNamespace(cached_tokens=25)}, 0.000025125),
+        (
+            {
+                "input_tokens_details": SimpleNamespace(
+                    cached_tokens=None, cache_write_tokens=None
+                )
+            },
+            0.000027,
         ),
     ],
 )
-def test_openai_calc_price_tolerates_missing_or_null_input_details(usage):
-    response = SimpleNamespace(usage=usage)
+def test_openai_calc_price_with_input_details(details, expected_cost):
+    usage = SimpleNamespace(input_tokens=100, output_tokens=20, **details)
+    cost = openai_api.calc_price("gpt-4o-mini", SimpleNamespace(usage=usage))
 
-    cost = openai_api.calc_price("gpt-4o-mini", response)
-
-    cached_tokens = (
-        getattr(getattr(usage, "input_tokens_details", None), "cached_tokens", 0) or 0
-    )
-    expected = (
-        ((100 - cached_tokens) * 0.15 / 1_000_000)
-        + (cached_tokens * 0.075 / 1_000_000)
-        + (20 * 0.60 / 1_000_000)
-    )
-    assert cost == pytest.approx(expected)
+    assert cost == pytest.approx(expected_cost)
 
 
 @pytest.mark.parametrize(

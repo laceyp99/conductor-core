@@ -10,7 +10,6 @@ pytest.importorskip("ollama")
 
 from conductor_core import routing
 from conductor_core.providers import ollama
-from conductor_core.providers._variations import VariationCollection
 
 
 @pytest.mark.parametrize("effort", ["extreme", "high"])
@@ -65,7 +64,7 @@ def test_direct_ollama_thinking_off_ignores_requested_effort(
 
 
 @pytest.mark.parametrize("generation", ["loop", "variations"])
-@pytest.mark.parametrize("effort", ["high", "unsupported"])
+@pytest.mark.parametrize("effort", ["medium", "high", "unsupported"])
 def test_direct_ollama_thinking_enabled_validates_effort(
     monkeypatch, generation, effort, sample_loop
 ):
@@ -304,54 +303,6 @@ def test_ollama_status_return_keys(monkeypatch):
     assert isinstance(status, ollama.OllamaStatus)
     assert status.models == ()
     assert isinstance(status.host, str)
-
-
-def test_ollama_effort_levels_are_forwarded_by_both_adapters(monkeypatch, sample_loop):
-    loop_calls = []
-    variations_calls = []
-    loop_content = sample_loop.model_dump_json()
-    variations_content = json.dumps({"variations": [sample_loop.model_dump()]})
-    loop_client = SimpleNamespace(
-        close=Mock(),
-        chat=lambda **kwargs: (
-            loop_calls.append(kwargs)
-            or SimpleNamespace(message=SimpleNamespace(content=loop_content))
-        ),
-    )
-    variation_client = SimpleNamespace(
-        close=Mock(),
-        chat=lambda **kwargs: (
-            variations_calls.append(kwargs)
-            or SimpleNamespace(message=SimpleNamespace(content=variations_content))
-        ),
-    )
-    clients = iter([loop_client, variation_client])
-    monkeypatch.setattr(
-        ollama, "initialize_ollama_client", lambda **kwargs: next(clients)
-    )
-    capability = {
-        "extended_thinking": True,
-        "effort_options": ["low", "medium", "high"],
-    }
-
-    ollama.loop_gen(
-        "prompt",
-        "model",
-        use_thinking=True,
-        effort="medium",
-        model_capabilities=capability,
-    )
-    ollama.variations_gen(
-        "prompt",
-        "model",
-        use_thinking=True,
-        effort="high",
-        model_capabilities=capability,
-    )
-
-    assert loop_calls[0]["think"] == "medium"
-    assert variations_calls[0]["think"] == "high"
-    assert len(VariationCollection.model_json_schema()) > 0
 
 
 class _RawThinking:

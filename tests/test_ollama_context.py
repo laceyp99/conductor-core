@@ -78,22 +78,6 @@ def test_context_error_message_without_token_counts():
     assert "the prompt and response filled the 4,096-token context window" in str(error)
 
 
-@pytest.mark.parametrize("generation", ["loop", "variations"])
-def test_ollama_stop_response_is_unchanged(monkeypatch, generation, sample_loop):
-    completion = SimpleNamespace(
-        done_reason="stop",
-        prompt_eval_count=10,
-        eval_count=20,
-        message=SimpleNamespace(
-            content=_content(sample_loop, generation), thinking=None
-        ),
-    )
-
-    result, _ = _generate(monkeypatch, generation, completion)
-
-    assert result[2] == 0
-
-
 def test_context_error_is_public():
     assert conductor_core.ProviderContextLengthError is ProviderContextLengthError
     assert "ProviderContextLengthError" in conductor_core.__all__
@@ -105,14 +89,17 @@ def test_ollama_default_request_leaves_num_ctx_to_ollama(
 ):
     completion = SimpleNamespace(
         done_reason="stop",
+        prompt_eval_count=10,
+        eval_count=20,
         message=SimpleNamespace(
             content=_content(sample_loop, generation), thinking=None
         ),
     )
 
-    _, calls = _generate(monkeypatch, generation, completion)
+    result, calls = _generate(monkeypatch, generation, completion)
 
     assert calls[0]["options"] == {"temperature": 0.4}
+    assert result[2] == 0
 
 
 @pytest.mark.parametrize("generation", ["generate_midi", "generate_variations"])

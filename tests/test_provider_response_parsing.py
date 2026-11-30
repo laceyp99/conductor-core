@@ -4,6 +4,7 @@ from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
+from thinking_requests import capture_thinking_request
 
 pytest.importorskip("anthropic")
 pytest.importorskip("google.genai")
@@ -567,26 +568,14 @@ _ANTHROPIC_ALWAYS_ON_MODELS = [
 def test_claude_always_on_thinking_never_forces_the_output_tool(
     monkeypatch, model, use_thinking, generation
 ):
-    calls = []
-
-    def fake_create(**kwargs):
-        calls.append(kwargs)
-        raise _RequestCaptured
-
-    fake_client = SimpleNamespace(
-        close=Mock(), messages=SimpleNamespace(create=fake_create)
+    request = capture_thinking_request(
+        "Anthropic",
+        model,
+        generation,
+        monkeypatch,
+        use_thinking=use_thinking,
+        effort="max",
     )
-    monkeypatch.setattr(
-        claude_api, "initialize_anthropic_client", lambda api_key: fake_client
-    )
-    function = (
-        claude_api.loop_gen if generation == "loop" else claude_api.variations_gen
-    )
-
-    with pytest.raises(_RequestCaptured):
-        function("prompt", model, use_thinking=use_thinking, effort="max")
-
-    request = calls[0]
     assert request["tool_choice"] == {
         "type": "auto",
         "disable_parallel_tool_use": True,
@@ -639,26 +628,15 @@ def test_claude_sonnet_5_5_thinking_off_uses_between_tools(monkeypatch, sample_l
 def test_claude_thinking_off_sends_temperature_only_when_supported(
     monkeypatch, model, expected_temperature, generation
 ):
-    calls = []
-
-    def fake_create(**kwargs):
-        calls.append(kwargs)
-        raise _RequestCaptured
-
-    fake_client = SimpleNamespace(
-        close=Mock(), messages=SimpleNamespace(create=fake_create)
+    request = capture_thinking_request(
+        "Anthropic",
+        model,
+        generation,
+        monkeypatch,
+        temp=0.4,
+        use_thinking=False,
+        effort="max",
     )
-    monkeypatch.setattr(
-        claude_api, "initialize_anthropic_client", lambda api_key: fake_client
-    )
-    function = (
-        claude_api.loop_gen if generation == "loop" else claude_api.variations_gen
-    )
-
-    with pytest.raises(_RequestCaptured):
-        function("prompt", model, temp=0.4, use_thinking=False, effort="max")
-
-    request = calls[0]
     assert "temperature" not in request
     assert request.get("extra_body", {}).get("temperature") == expected_temperature
 
@@ -675,26 +653,9 @@ _ANTHROPIC_THINKING_OPTIONAL_MODELS = [
 def test_claude_thinking_off_always_forces_the_output_tool(
     monkeypatch, model, generation
 ):
-    calls = []
-
-    def fake_create(**kwargs):
-        calls.append(kwargs)
-        raise _RequestCaptured
-
-    fake_client = SimpleNamespace(
-        close=Mock(), messages=SimpleNamespace(create=fake_create)
+    request = capture_thinking_request(
+        "Anthropic", model, generation, monkeypatch, use_thinking=False
     )
-    monkeypatch.setattr(
-        claude_api, "initialize_anthropic_client", lambda api_key: fake_client
-    )
-    function = (
-        claude_api.loop_gen if generation == "loop" else claude_api.variations_gen
-    )
-
-    with pytest.raises(_RequestCaptured):
-        function("prompt", model, use_thinking=False)
-
-    request = calls[0]
     assert request["tool_choice"] == {
         "type": "tool",
         "name": request["tools"][0]["name"],
