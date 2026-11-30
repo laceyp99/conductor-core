@@ -1,4 +1,4 @@
-from unittest.mock import Mock
+from unittest.mock import Mock, create_autospec
 
 import pytest
 
@@ -248,7 +248,9 @@ def test_generate_midi_routes_cloud_models(
     }
     monkeypatch.setattr(runs, "get_model_info", lambda: catalog)
     messages = [{"role": "assistant", "content": "response"}]
-    generate = Mock(return_value=(sample_loop, messages, 1.25))
+    generate = create_autospec(
+        adapter.loop_gen, return_value=(sample_loop, messages, 1.25)
+    )
     monkeypatch.setattr(adapter, "loop_gen", generate)
     local_status = Mock()
     monkeypatch.setattr(runs.ollama_api, "get_model_status", local_status)
