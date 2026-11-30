@@ -8,6 +8,8 @@ while its public API is still in initial development.
 
 ## [Unreleased]
 
+## [0.15.3] - 2026-11-29
+
 ### Fixed
 
 - OpenAI and Google generation now close their SDK clients after each loop or
