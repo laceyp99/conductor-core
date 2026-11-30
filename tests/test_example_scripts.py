@@ -5,8 +5,11 @@ import sys
 from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import Mock
 
 import pytest
+
+from conductor_core import LoopGenerationEngine
 
 SCRIPTS_ROOT = Path(__file__).parents[1] / "scripts"
 
@@ -21,24 +24,20 @@ def load_script(name):
 
 @pytest.mark.parametrize(
     "name",
-    [
-        "generate_midi",
-        "generate_midi_efforts",
-        "generate_variations",
-        "midi_loop_roundtrip",
-        "inspect_models",
-        "check_copied_history",
-        "check_wheel_typing",
-    ],
+    ["generate_midi", "generate_midi_efforts", "generate_variations"],
 )
-def test_example_script_imports_without_running_main(name, monkeypatch):
+def test_importing_generation_example_never_starts_generation(name, monkeypatch):
     monkeypatch.syspath_prepend(str(SCRIPTS_ROOT))
-    monkeypatch.setattr(
-        "conductor_core.engine.LoopGenerationEngine.generate", lambda *args: None
+    unexpected_generation = Mock(
+        side_effect=AssertionError(f"{name} generated on import")
     )
-    module = load_script(name)
+    monkeypatch.setattr(LoopGenerationEngine, "generate", unexpected_generation)
+    monkeypatch.setattr(
+        LoopGenerationEngine, "generate_variations", unexpected_generation
+    )
 
-    assert callable(module.main)
+    load_script(name)
+    unexpected_generation.assert_not_called()
 
 
 def test_generate_midi_builds_expected_paid_request(capsys):

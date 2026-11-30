@@ -3,24 +3,6 @@
 from importlib import resources
 
 import conductor_core
-from conductor_core import (
-    EngineConfig,
-    GenerationMetadata,
-    GenerationRequest,
-    GenerationResult,
-    LoopGenerationEngine,
-    ProgressEvent,
-    ProviderCredentials,
-    VariationBatchMetadata,
-    VariationBatchResult,
-    VariationDiagnostic,
-    VariationResult,
-    VariationUsage,
-    resolve_conductor_home,
-    resolve_data_dir,
-    resolve_default_artifact_root,
-    validate_variation_count,
-)
 from conductor_core.music import (
     VARIATION_PROMPT_VERSION,
     get_loop_prompt,
@@ -46,27 +28,9 @@ expected_public_api = {
     "resolve_default_artifact_root",
     "validate_variation_count",
 }
-assert expected_public_api <= set(conductor_core.__all__)
-
-public_imports = (
-    EngineConfig,
-    GenerationMetadata,
-    GenerationRequest,
-    GenerationResult,
-    LoopGenerationEngine,
-    ProgressEvent,
-    ProviderCredentials,
-    VariationBatchMetadata,
-    VariationBatchResult,
-    VariationDiagnostic,
-    VariationResult,
-    VariationUsage,
-    resolve_conductor_home,
-    resolve_data_dir,
-    resolve_default_artifact_root,
-    validate_variation_count,
-)
-assert all(public_import is not None for public_import in public_imports)
+for name in expected_public_api:
+    assert name in conductor_core.__all__, name
+    assert getattr(conductor_core, name) is not None, name
 
 py_typed = resources.files("conductor_core").joinpath("py.typed")
 assert py_typed.is_file()
