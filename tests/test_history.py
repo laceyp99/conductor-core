@@ -818,26 +818,6 @@ def test_store_rejects_generation_symlink_that_escapes_root(tmp_path):
     assert (victim / "keep.txt").read_text(encoding="utf-8") == "keep"
 
 
-def test_enforce_limit_removes_oldest_generations(isolated_history_dir):
-    now = datetime.now(UTC)
-    _write_generation_metadata(
-        isolated_history_dir, gen_id="oldest", timestamp=now - timedelta(days=2)
-    )
-    _write_generation_metadata(
-        isolated_history_dir, gen_id="middle", timestamp=now - timedelta(days=1)
-    )
-    _write_generation_metadata(isolated_history_dir, gen_id="newest", timestamp=now)
-
-    history._enforce_limit(isolated_history_dir)
-    assert len(list(isolated_history_dir.iterdir())) == 3
-
-    history._enforce_limit(isolated_history_dir, max_generations=2)
-
-    remaining = {path.name for path in isolated_history_dir.iterdir()}
-
-    assert remaining == {"gen_middle", "gen_newest"}
-
-
 def test_default_store_keeps_every_generation(tmp_path):
     root = tmp_path / "generations"
     now = datetime.now(UTC)
@@ -854,34 +834,21 @@ def test_default_store_keeps_every_generation(tmp_path):
     assert len(store.load_history()) == 26
 
 
-def test_enforce_limit_counts_generation_missing_midi(isolated_history_dir):
+@pytest.mark.parametrize("missing_midi_id", ["older", "newer"])
+def test_enforce_limit_counts_generation_missing_midi(
+    isolated_history_dir, missing_midi_id
+):
     now = datetime.now(UTC)
-    corrupt_dir = _write_generation_metadata(
-        isolated_history_dir, gen_id="corrupt", timestamp=now - timedelta(days=1)
-    )
-    (corrupt_dir / "loop.mid").unlink()
-    _write_generation_metadata(isolated_history_dir, gen_id="newer", timestamp=now)
+    for gen_id, timestamp in [("older", now - timedelta(days=1)), ("newer", now)]:
+        directory = _write_generation_metadata(
+            isolated_history_dir, gen_id=gen_id, timestamp=timestamp
+        )
+        if gen_id == missing_midi_id:
+            (directory / "loop.mid").unlink()
 
     history._enforce_limit(isolated_history_dir, max_generations=1)
 
     assert {path.name for path in isolated_history_dir.iterdir()} == {"gen_newer"}
-
-
-def test_enforce_limit_newer_corrupt_generation_displaces_older_valid_generation(
-    isolated_history_dir,
-):
-    now = datetime.now(UTC)
-    _write_generation_metadata(
-        isolated_history_dir, gen_id="older", timestamp=now - timedelta(days=1)
-    )
-    corrupt_dir = _write_generation_metadata(
-        isolated_history_dir, gen_id="corrupt", timestamp=now
-    )
-    (corrupt_dir / "loop.mid").unlink()
-
-    history._enforce_limit(isolated_history_dir, max_generations=1)
-
-    assert {path.name for path in isolated_history_dir.iterdir()} == {"gen_corrupt"}
 
 
 def test_enforce_limit_does_not_delete_active_workspace(tmp_path, monkeypatch):

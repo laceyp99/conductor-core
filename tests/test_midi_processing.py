@@ -523,43 +523,34 @@ def test_midi_to_loop_skips_notes_beyond_the_first_four_bars(tmp_path):
     assert loop.Bar_4.notes == []
 
 
-def test_midi_to_loop_imports_seventeen_sixteenth_sustains(tmp_path):
+@pytest.mark.parametrize(
+    ("ticks", "expected_sixteenths"),
+    [
+        pytest.param(2040, 17, id="one-sixteenth-past-bar"),
+        pytest.param(5760, 48, id="three-full-bars"),
+    ],
+)
+def test_midi_sustain_round_trips_across_bars(tmp_path, ticks, expected_sixteenths):
     midi = MidiFile(ticks_per_beat=480)
     track = MidiTrack(
         [
             Message("note_on", note=60, velocity=96, time=0),
-            Message("note_off", note=60, velocity=0, time=2040),
+            Message("note_off", note=60, velocity=0, time=ticks),
         ]
     )
     midi.tracks.append(track)
-    path = tmp_path / "seventeen.mid"
-    midi.save(path)
-
-    loop = midi_to_loop(str(path))
-
-    duration = loop.Bar_1.notes[0].time.duration
-    assert duration == 17
-
-
-def test_midi_long_note_round_trips_across_multiple_bars(tmp_path):
-    midi = MidiFile(ticks_per_beat=480)
-    track = MidiTrack(
-        [
-            Message("note_on", note=60, velocity=96, time=0),
-            Message("note_off", note=60, velocity=0, time=5760),
-        ]
-    )
-    midi.tracks.append(track)
-    source = tmp_path / "three_bars.mid"
+    source = tmp_path / "sustain.mid"
     midi.save(source)
 
     loop = midi_to_loop(str(source))
+    assert loop.Bar_1.notes[0].time.duration == expected_sixteenths
+
     exported = MidiFile(ticks_per_beat=480)
     loop_to_midi(exported, loop)
 
     assert _note_events_with_absolute_times(exported) == [
         ("note_on", 60, 0),
-        ("note_off", 60, 5760),
+        ("note_off", 60, ticks),
     ]
 
 

@@ -434,15 +434,21 @@ def test_midi_to_mp3_wraps_corrupt_midi_duration_error(monkeypatch, tmp_path):
     assert not output_path.exists()
 
 
-def test_midi_to_mp3_reports_fluidsynth_process_failure(monkeypatch, tmp_path):
+@pytest.fixture
+def fluidsynth_paths(monkeypatch, tmp_path):
     midi_path = _write_midi(tmp_path / "loop.mid")
-    _write_file(tmp_path / "custom.sf2")
+    soundfont_path = _write_file(tmp_path / "custom.sf2")
     output_path = tmp_path / "loop.mp3"
 
     monkeypatch.setattr(audio, "SOUNDFONT_DIR", str(tmp_path))
     monkeypatch.setattr(
         audio, "is_playback_available", lambda soundfont_name=None: (True, None)
     )
+    return midi_path, soundfont_path, output_path
+
+
+def test_midi_to_mp3_reports_fluidsynth_process_failure(monkeypatch, fluidsynth_paths):
+    midi_path, soundfont_path, output_path = fluidsynth_paths
 
     def fake_run(command, **kwargs):
         assert command[0] == "fluidsynth"
@@ -463,21 +469,14 @@ def test_midi_to_mp3_reports_fluidsynth_process_failure(monkeypatch, tmp_path):
         audio.midi_to_mp3(
             str(midi_path),
             output_path=str(output_path),
-            soundfont_name="custom.sf2",
+            soundfont_name=soundfont_path.name,
         )
 
     assert not output_path.exists()
 
 
-def test_midi_to_mp3_reports_fluidsynth_timeout(monkeypatch, tmp_path):
-    midi_path = _write_midi(tmp_path / "loop.mid")
-    _write_file(tmp_path / "custom.sf2")
-    output_path = tmp_path / "loop.mp3"
-
-    monkeypatch.setattr(audio, "SOUNDFONT_DIR", str(tmp_path))
-    monkeypatch.setattr(
-        audio, "is_playback_available", lambda soundfont_name=None: (True, None)
-    )
+def test_midi_to_mp3_reports_fluidsynth_timeout(monkeypatch, fluidsynth_paths):
+    midi_path, soundfont_path, output_path = fluidsynth_paths
 
     def fake_run(command, **kwargs):
         assert command[0] == "fluidsynth"
@@ -492,22 +491,15 @@ def test_midi_to_mp3_reports_fluidsynth_timeout(monkeypatch, tmp_path):
         audio.midi_to_mp3(
             str(midi_path),
             output_path=str(output_path),
-            soundfont_name="custom.sf2",
+            soundfont_name=soundfont_path.name,
         )
 
     assert isinstance(raised.value.__cause__, subprocess.TimeoutExpired)
     assert not output_path.exists()
 
 
-def test_midi_to_mp3_rejects_wav_without_audio_frames(monkeypatch, tmp_path):
-    midi_path = _write_midi(tmp_path / "loop.mid")
-    _write_file(tmp_path / "custom.sf2")
-    output_path = tmp_path / "loop.mp3"
-
-    monkeypatch.setattr(audio, "SOUNDFONT_DIR", str(tmp_path))
-    monkeypatch.setattr(
-        audio, "is_playback_available", lambda soundfont_name=None: (True, None)
-    )
+def test_midi_to_mp3_rejects_wav_without_audio_frames(monkeypatch, fluidsynth_paths):
+    midi_path, soundfont_path, output_path = fluidsynth_paths
 
     def fake_run(command, **kwargs):
         assert command[0] == "fluidsynth"
@@ -523,7 +515,7 @@ def test_midi_to_mp3_rejects_wav_without_audio_frames(monkeypatch, tmp_path):
         audio.midi_to_mp3(
             str(midi_path),
             output_path=str(output_path),
-            soundfont_name="custom.sf2",
+            soundfont_name=soundfont_path.name,
         )
 
     assert not output_path.exists()

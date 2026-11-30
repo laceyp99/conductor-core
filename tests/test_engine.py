@@ -230,10 +230,38 @@ def test_engine_retains_current_generation_when_prior_timestamp_is_in_future(
     assert not prior_directory.exists()
 
 
+@pytest.fixture
+def generate_audio(monkeypatch, tmp_path, sample_loop):
+    monkeypatch.setattr(
+        engine_module.routing,
+        "generate_midi",
+        lambda **kwargs: LoopProviderResult(
+            loop=sample_loop, messages=[], cost=0.25, provider="OpenAI"
+        ),
+    )
+    engine = LoopGenerationEngine(
+        EngineConfig.from_defaults(artifact_root=tmp_path / "generations")
+    )
+
+    def generate(**request_options):
+        return engine.generate(
+            GenerationRequest(
+                key="C",
+                scale="Major",
+                description="warm rhodes loop",
+                model="gpt-4o-mini",
+                render_audio=True,
+                **request_options,
+            )
+        )
+
+    return generate
+
+
 def test_engine_records_resolved_default_soundfont(
     monkeypatch,
     tmp_path,
-    sample_loop,
+    generate_audio,
 ):
     captured = {}
     default_soundfont = tmp_path / "FM-Piano1-20190916.sf2"
@@ -247,13 +275,6 @@ def test_engine_records_resolved_default_soundfont(
         captured["requested_soundfont"] = soundfont_name
         return str(default_soundfont) if soundfont_name is None else None
 
-    monkeypatch.setattr(
-        engine_module.routing,
-        "generate_midi",
-        lambda **kwargs: LoopProviderResult(
-            loop=sample_loop, messages=[], cost=0.25, provider="OpenAI"
-        ),
-    )
     monkeypatch.setattr(engine_module.playback, "midi_to_mp3", fake_midi_to_mp3)
     monkeypatch.setattr(
         engine_module.playback,
@@ -261,18 +282,7 @@ def test_engine_records_resolved_default_soundfont(
         fake_resolve_soundfont,
     )
 
-    engine = LoopGenerationEngine(
-        EngineConfig.from_defaults(artifact_root=tmp_path / "generations")
-    )
-    result = engine.generate(
-        GenerationRequest(
-            key="C",
-            scale="Major",
-            description="warm rhodes loop",
-            model="gpt-4o-mini",
-            render_audio=True,
-        )
-    )
+    result = generate_audio()
 
     assert captured["requested_soundfont"] is None
     assert captured["soundfont_name"] == str(default_soundfont)
@@ -290,18 +300,11 @@ class TextPathLike(os.PathLike):
 def test_engine_normalizes_text_pathlike_at_audio_boundary(
     monkeypatch,
     tmp_path,
-    sample_loop,
+    generate_audio,
 ):
     captured = {}
     soundfont_path = str(tmp_path / "custom.sf2")
 
-    monkeypatch.setattr(
-        engine_module.routing,
-        "generate_midi",
-        lambda **kwargs: LoopProviderResult(
-            loop=sample_loop, messages=[], cost=0.25, provider="OpenAI"
-        ),
-    )
     monkeypatch.setattr(
         engine_module.playback,
         "resolve_soundfont",
@@ -315,19 +318,7 @@ def test_engine_normalizes_text_pathlike_at_audio_boundary(
 
     monkeypatch.setattr(engine_module.playback, "midi_to_mp3", fake_midi_to_mp3)
 
-    engine = LoopGenerationEngine(
-        EngineConfig.from_defaults(artifact_root=tmp_path / "generations")
-    )
-    result = engine.generate(
-        GenerationRequest(
-            key="C",
-            scale="Major",
-            description="warm rhodes loop",
-            model="gpt-4o-mini",
-            render_audio=True,
-            soundfont_path=TextPathLike(soundfont_path),
-        )
-    )
+    result = generate_audio(soundfont_path=TextPathLike(soundfont_path))
 
     assert captured == {"resolved": soundfont_path, "rendered": soundfont_path}
     assert result.audio_path is not None
@@ -348,37 +339,17 @@ def test_engine_normalizes_text_pathlike_at_audio_boundary(
 )
 def test_engine_preserves_midi_when_pathlike_cannot_produce_text(
     monkeypatch,
-    tmp_path,
-    sample_loop,
+    generate_audio,
     path_value,
     warning_fragment,
 ):
-    monkeypatch.setattr(
-        engine_module.routing,
-        "generate_midi",
-        lambda **kwargs: LoopProviderResult(
-            loop=sample_loop, messages=[], cost=0.25, provider="OpenAI"
-        ),
-    )
     monkeypatch.setattr(
         engine_module.playback,
         "resolve_soundfont",
         lambda soundfont_name: pytest.fail("Invalid paths must not reach playback"),
     )
 
-    engine = LoopGenerationEngine(
-        EngineConfig.from_defaults(artifact_root=tmp_path / "generations")
-    )
-    result = engine.generate(
-        GenerationRequest(
-            key="C",
-            scale="Major",
-            description="warm rhodes loop",
-            model="gpt-4o-mini",
-            render_audio=True,
-            soundfont_path=TextPathLike(path_value),
-        )
-    )
+    result = generate_audio(soundfont_path=TextPathLike(path_value))
 
     assert warning_fragment in result.warnings[0]
     assert Path(result.midi_path).exists()
@@ -389,19 +360,12 @@ def test_engine_preserves_midi_when_pathlike_cannot_produce_text(
 def test_engine_discards_partial_audio_when_renderer_reports_failure(
     monkeypatch,
     tmp_path,
-    sample_loop,
+    generate_audio,
 ):
     def failed_render(midi_path, output_path=None, soundfont_name=None):
         Path(output_path).write_bytes(b"partial")
         raise AudioRenderingError("FluidSynth exited without producing audio")
 
-    monkeypatch.setattr(
-        engine_module.routing,
-        "generate_midi",
-        lambda **kwargs: LoopProviderResult(
-            loop=sample_loop, messages=[], cost=0.25, provider="OpenAI"
-        ),
-    )
     monkeypatch.setattr(engine_module.playback, "midi_to_mp3", failed_render)
     monkeypatch.setattr(
         engine_module.playback,
@@ -409,18 +373,7 @@ def test_engine_discards_partial_audio_when_renderer_reports_failure(
         lambda soundfont_name: str(tmp_path / "custom.sf2"),
     )
 
-    engine = LoopGenerationEngine(
-        EngineConfig.from_defaults(artifact_root=tmp_path / "generations")
-    )
-    result = engine.generate(
-        GenerationRequest(
-            key="C",
-            scale="Major",
-            description="warm rhodes loop",
-            model="gpt-4o-mini",
-            render_audio=True,
-        )
-    )
+    result = generate_audio()
 
     generation_dir = tmp_path / "generations" / f"gen_{result.generation_id}"
     assert result.warnings == [
@@ -434,19 +387,11 @@ def test_engine_discards_partial_audio_when_renderer_reports_failure(
 
 def test_engine_preserves_midi_when_soundfont_resolution_raises(
     monkeypatch,
-    tmp_path,
-    sample_loop,
+    generate_audio,
 ):
     def fail_resolution(soundfont_name):
         raise OSError("resource extraction failed")
 
-    monkeypatch.setattr(
-        engine_module.routing,
-        "generate_midi",
-        lambda **kwargs: LoopProviderResult(
-            loop=sample_loop, messages=[], cost=0.25, provider="OpenAI"
-        ),
-    )
     monkeypatch.setattr(
         engine_module.playback,
         "resolve_soundfont",
@@ -460,18 +405,7 @@ def test_engine_preserves_midi_when_soundfont_resolution_raises(
         ),
     )
 
-    engine = LoopGenerationEngine(
-        EngineConfig.from_defaults(artifact_root=tmp_path / "generations")
-    )
-    result = engine.generate(
-        GenerationRequest(
-            key="C",
-            scale="Major",
-            description="warm rhodes loop",
-            model="gpt-4o-mini",
-            render_audio=True,
-        )
-    )
+    result = generate_audio()
 
     assert result.warnings == [
         "Audio rendering was skipped or failed. OSError: resource extraction failed"

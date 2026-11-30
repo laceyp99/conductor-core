@@ -579,25 +579,10 @@ def test_listing_returns_all_batches_and_diagnostics_in_deterministic_order(
     with pytest.raises(TypeError):
         list_variation_history(limit=1)
 
-
-def test_clear_variation_history_reaches_all_batches(tmp_path):
-    store = storage.FilesystemArtifactStore(tmp_path / "generations")
-    variations = tmp_path / "generations" / "variations"
-    variations.mkdir(parents=True)
-    manifest = {
-        **_metadata(),
-        "schema_version": 1,
-        "created_at": "2026-09-27T12:00:00+00:00",
-        "generation_ids": ["missing-a", "missing-b"],
-    }
-    for index in range(21):
-        batch_id = f"batch-{index:03d}"
-        (variations / f"batch_{batch_id}.json").write_text(
-            json.dumps({**manifest, "batch_id": batch_id}), encoding="utf-8"
-        )
-
-    assert store.clear_variation_history() == 21
-    assert store.list_variation_history().records == ()
+    assert store.clear_variation_history() == 101
+    cleared = store.list_variation_history()
+    assert cleared.records == ()
+    assert cleared.diagnostics == ()
 
 
 def test_listing_orders_extreme_and_timezone_aware_dates(tmp_path):
