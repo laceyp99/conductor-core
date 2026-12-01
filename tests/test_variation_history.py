@@ -39,6 +39,20 @@ def _metadata(batch_id="batch-one"):
     }
 
 
+def _write_raw_manifest(directory: Path, filename_id: str, **overrides: object) -> Path:
+    directory.mkdir(parents=True, exist_ok=True)
+    path = directory / f"batch_{filename_id}.json"
+    payload = {
+        **_metadata(filename_id),
+        "schema_version": 1,
+        "created_at": "2026-09-27T12:00:00+00:00",
+        "generation_ids": ["missing-a", "missing-b"],
+        **overrides,
+    }
+    path.write_text(json.dumps(payload), encoding="utf-8")
+    return path
+
+
 def test_save_manifest_is_versioned_atomic_and_contains_only_batch_index(
     tmp_path, monkeypatch
 ):
@@ -335,20 +349,20 @@ def test_save_preserves_missing_ids_and_rejects_duplicate_wrong_count_and_unsafe
     assert list((tmp_path / "generations" / "variations").glob("*.json")) == []
 
 
-def test_strict_manifest_loader_skips_unknown_versions_and_extra_fields(
-    tmp_path, caplog
+@pytest.mark.parametrize(
+    "invalid_field",
+    [
+        pytest.param({"schema_version": 2}, id="unknown-version"),
+        pytest.param({"unexpected": True}, id="extra-field"),
+        pytest.param({"batch_id": "other"}, id="filename-mismatch"),
+    ],
+)
+def test_strict_manifest_loader_rejects_invalid_manifest(
+    tmp_path, caplog, invalid_field
 ):
-    variations = tmp_path / "generations" / "variations"
-    variations.mkdir(parents=True)
-    base = {
-        **_metadata(),
-        "schema_version": 2,
-        "created_at": datetime.now(UTC).isoformat(),
-        "generation_ids": ["one", "two"],
-        "unexpected": True,
-    }
-    (variations / "batch_bad.json").write_text(json.dumps(base), encoding="utf-8")
-    store = storage.FilesystemArtifactStore(tmp_path / "generations")
+    root = tmp_path / "generations"
+    _write_raw_manifest(root / "variations", "bad", **invalid_field)
+    store = storage.FilesystemArtifactStore(root)
 
     with caplog.at_level("ERROR", logger="conductor_core.storage"):
         listing = store.list_variation_history()
@@ -435,19 +449,7 @@ def test_legacy_sibling_history_is_untouched_until_manually_moved(
     monkeypatch.setenv("CONDUCTOR_CORE_DATA_DIR", str(tmp_path))
     store = storage.FilesystemArtifactStore()
     legacy_dir = tmp_path / "variations"
-    legacy_dir.mkdir()
-    legacy = legacy_dir / "batch_batch-one.json"
-    legacy.write_text(
-        json.dumps(
-            {
-                **_metadata(),
-                "schema_version": 1,
-                "created_at": "2026-09-27T12:00:00+00:00",
-                "generation_ids": ["one", "two"],
-            }
-        ),
-        encoding="utf-8",
-    )
+    legacy = _write_raw_manifest(legacy_dir, "batch-one", generation_ids=["one", "two"])
     before = (legacy.read_bytes(), legacy.stat().st_mtime_ns)
 
     assert store.list_variation_history().records == ()
@@ -547,18 +549,8 @@ def test_listing_returns_all_batches_and_diagnostics_in_deterministic_order(
     monkeypatch.setenv("CONDUCTOR_CORE_DATA_DIR", str(tmp_path))
     store = storage.FilesystemArtifactStore(tmp_path / "generations")
     variations = tmp_path / "generations" / "variations"
-    variations.mkdir(parents=True)
-    manifest = {
-        **_metadata(),
-        "schema_version": 1,
-        "created_at": "2026-09-27T12:00:00+00:00",
-        "generation_ids": ["missing-a", "missing-b"],
-    }
     for index in range(101):
-        batch_id = f"batch-{index:03d}"
-        (variations / f"batch_{batch_id}.json").write_text(
-            json.dumps({**manifest, "batch_id": batch_id}), encoding="utf-8"
-        )
+        _write_raw_manifest(variations, f"batch-{index:03d}")
 
     listing = store.list_variation_history()
     assert len(listing.records) == 101
@@ -588,22 +580,13 @@ def test_listing_returns_all_batches_and_diagnostics_in_deterministic_order(
 def test_listing_orders_extreme_and_timezone_aware_dates(tmp_path):
     store = storage.FilesystemArtifactStore(tmp_path / "generations")
     variations = tmp_path / "generations" / "variations"
-    variations.mkdir(parents=True)
-    manifest = {
-        **_metadata(),
-        "schema_version": 1,
-        "generation_ids": ["missing-a", "missing-b"],
-    }
     dates = {
         "oldest": "0001-01-01T00:00:00+00:00",
         "middle": "2026-09-27T12:00:00+02:00",
         "newest": "9999-12-31T23:59:59+00:00",
     }
     for batch_id, created_at in dates.items():
-        (variations / f"batch_{batch_id}.json").write_text(
-            json.dumps({**manifest, "batch_id": batch_id, "created_at": created_at}),
-            encoding="utf-8",
-        )
+        _write_raw_manifest(variations, batch_id, created_at=created_at)
 
     assert [
         record.manifest.batch_id for record in store.list_variation_history().records
@@ -617,35 +600,10 @@ def test_listing_orders_extreme_and_timezone_aware_dates(tmp_path):
 def test_listing_uses_file_time_for_legacy_naive_manifest(tmp_path):
     store = storage.FilesystemArtifactStore(tmp_path / "generations")
     variations = tmp_path / "generations" / "variations"
-    variations.mkdir(parents=True)
-    manifest = {
-        **_metadata(),
-        "schema_version": 1,
-        "generation_ids": ["missing-a", "missing-b"],
-    }
-    legacy = variations / "batch_legacy.json"
-    legacy.write_text(
-        json.dumps(
-            {
-                **manifest,
-                "batch_id": "legacy",
-                "created_at": "2026-09-27T12:00:00",
-            }
-        ),
-        encoding="utf-8",
-    )
+    legacy = _write_raw_manifest(variations, "legacy", created_at="2026-09-27T12:00:00")
     legacy_written_at = datetime(2026, 9, 27, 10, tzinfo=UTC).timestamp()
     os.utime(legacy, (legacy_written_at, legacy_written_at))
-    (variations / "batch_aware.json").write_text(
-        json.dumps(
-            {
-                **manifest,
-                "batch_id": "aware",
-                "created_at": "2026-09-27T11:00:00+00:00",
-            }
-        ),
-        encoding="utf-8",
-    )
+    _write_raw_manifest(variations, "aware", created_at="2026-09-27T11:00:00+00:00")
 
     assert [
         record.manifest.batch_id for record in store.list_variation_history().records
@@ -656,14 +614,7 @@ def test_listing_uses_file_time_for_legacy_naive_manifest(tmp_path):
 def test_listing_returns_all_malformed_and_reference_diagnostics(tmp_path):
     store = storage.FilesystemArtifactStore(tmp_path / "generations")
     variations = tmp_path / "generations" / "variations"
-    variations.mkdir(parents=True)
-    valid = {
-        **_metadata("good"),
-        "schema_version": 1,
-        "created_at": "2026-09-27T12:00:00+00:00",
-        "generation_ids": ["missing-a", "missing-b"],
-    }
-    (variations / "batch_good.json").write_text(json.dumps(valid), encoding="utf-8")
+    _write_raw_manifest(variations, "good")
     for index in range(102):
         (variations / f"batch_bad-{index:03d}.json").write_text(
             "{broken", encoding="utf-8"
@@ -688,19 +639,8 @@ def test_listing_returns_all_malformed_and_reference_diagnostics(tmp_path):
 def test_listing_skips_unreadable_neighbor_and_is_read_only(tmp_path, monkeypatch):
     store = storage.FilesystemArtifactStore(tmp_path / "generations")
     variations = tmp_path / "generations" / "variations"
-    variations.mkdir(parents=True)
-    manifest = {
-        **_metadata(),
-        "schema_version": 1,
-        "created_at": "2026-09-27T12:00:00+00:00",
-        "generation_ids": ["missing"],
-    }
-    (variations / "batch_good.json").write_text(
-        json.dumps({**manifest, "batch_id": "good"}), encoding="utf-8"
-    )
-    (variations / "batch_blocked.json").write_text(
-        json.dumps({**manifest, "batch_id": "blocked"}), encoding="utf-8"
-    )
+    for batch_id in ("good", "blocked"):
+        _write_raw_manifest(variations, batch_id, generation_ids=["missing"])
     before = {
         path.relative_to(tmp_path): (path.read_bytes(), path.stat().st_mtime_ns)
         for path in tmp_path.rglob("*")
@@ -732,27 +672,16 @@ def test_listing_skips_unreadable_neighbor_and_is_read_only(tmp_path, monkeypatc
 def test_listing_refreshes_and_matches_top_level_helper(tmp_path, monkeypatch):
     monkeypatch.setenv("CONDUCTOR_CORE_DATA_DIR", str(tmp_path))
     variations = tmp_path / "generations" / "variations"
-    variations.mkdir(parents=True)
-    manifest = {
-        **_metadata("first"),
-        "schema_version": 1,
-        "created_at": "2026-09-27T12:00:00+00:00",
-        "generation_ids": ["missing"],
-    }
-    (variations / "batch_first.json").write_text(json.dumps(manifest), encoding="utf-8")
+    _write_raw_manifest(variations, "first", generation_ids=["missing"])
     store = storage.FilesystemArtifactStore(tmp_path / "generations")
     first = store.list_variation_history()
     assert [record.manifest.batch_id for record in first.records] == ["first"]
 
-    (variations / "batch_second.json").write_text(
-        json.dumps(
-            {
-                **manifest,
-                "batch_id": "second",
-                "created_at": "2026-09-27T13:00:00+00:00",
-            }
-        ),
-        encoding="utf-8",
+    _write_raw_manifest(
+        variations,
+        "second",
+        created_at="2026-09-27T13:00:00+00:00",
+        generation_ids=["missing"],
     )
     refreshed = store.list_variation_history()
     top_level = list_variation_history()
