@@ -5,6 +5,13 @@ from conductor_core.midi import loop_to_midi, midi_to_loop
 from conductor_core.models import Loop
 
 
+def _write_midi(path, *tracks, ticks_per_beat=480, midi_type=1):
+    midi = MidiFile(type=midi_type, ticks_per_beat=ticks_per_beat)
+    midi.tracks.extend(MidiTrack(messages) for messages in tracks)
+    midi.save(path)
+    return path
+
+
 def _note_events_with_absolute_times(midi):
     events = []
     absolute_time = 0
@@ -356,18 +363,14 @@ def test_midi_to_loop_round_trips_integer_timing(sample_loop, midi_builder, midi
 
 
 def test_midi_to_loop_rejects_independent_format_2_patterns(tmp_path):
-    midi = MidiFile(type=2, ticks_per_beat=480)
-    for pitch, duration in [(60, 480), (64, 960)]:
-        midi.tracks.append(
-            MidiTrack(
-                [
-                    Message("note_on", note=pitch, velocity=80, time=0),
-                    Message("note_off", note=pitch, time=duration),
-                ]
-            )
-        )
-    path = tmp_path / "patterns.mid"
-    midi.save(path)
+    tracks = [
+        [
+            Message("note_on", note=pitch, velocity=80, time=0),
+            Message("note_off", note=pitch, time=duration),
+        ]
+        for pitch, duration in [(60, 480), (64, 960)]
+    ]
+    path = _write_midi(tmp_path / "patterns.mid", *tracks, midi_type=2)
 
     with pytest.raises(ValueError, match=r"MIDI format 2.*independent patterns"):
         midi_to_loop(path)
@@ -375,17 +378,14 @@ def test_midi_to_loop_rejects_independent_format_2_patterns(tmp_path):
 
 @pytest.mark.parametrize("note_off_type", ["note_off", "note_on"])
 def test_midi_to_loop_ignores_other_channel_note_off(tmp_path, note_off_type):
-    midi = MidiFile(ticks_per_beat=480)
-    track = MidiTrack(
+    path = _write_midi(
+        tmp_path / f"cross-channel-{note_off_type}.mid",
         [
             Message("note_on", channel=0, note=60, velocity=96, time=0),
             Message(note_off_type, channel=1, note=60, velocity=0, time=120),
             Message("note_off", channel=0, note=60, velocity=0, time=360),
-        ]
+        ],
     )
-    midi.tracks.append(track)
-    path = tmp_path / f"cross-channel-{note_off_type}.mid"
-    midi.save(path)
 
     loop = midi_to_loop(str(path))
 
@@ -397,18 +397,15 @@ def test_midi_to_loop_ignores_other_channel_note_off(tmp_path, note_off_type):
 def test_midi_to_loop_pairs_same_pitch_note_offs_by_channel(tmp_path, first_channel):
     velocities = {0: 80, 1: 100}
     second_channel = 1 - first_channel
-    midi = MidiFile(ticks_per_beat=480)
-    track = MidiTrack(
+    path = _write_midi(
+        tmp_path / f"channel-order-{first_channel}.mid",
         [
             Message("note_on", channel=0, note=60, velocity=velocities[0], time=0),
             Message("note_on", channel=1, note=60, velocity=velocities[1], time=0),
             Message("note_off", channel=first_channel, note=60, velocity=0, time=120),
             Message("note_off", channel=second_channel, note=60, velocity=0, time=360),
-        ]
+        ],
     )
-    midi.tracks.append(track)
-    path = tmp_path / f"channel-order-{first_channel}.mid"
-    midi.save(path)
 
     loop = midi_to_loop(str(path))
 
@@ -422,18 +419,15 @@ def test_midi_to_loop_pairs_same_pitch_note_offs_by_channel(tmp_path, first_chan
 
 
 def test_midi_to_loop_pairs_overlapping_same_channel_notes_in_order(tmp_path):
-    midi = MidiFile(ticks_per_beat=480)
-    track = MidiTrack(
+    path = _write_midi(
+        tmp_path / "same-channel-overlap.mid",
         [
             Message("note_on", channel=0, note=60, velocity=80, time=0),
             Message("note_on", channel=0, note=60, velocity=100, time=120),
             Message("note_off", channel=0, note=60, velocity=0, time=120),
             Message("note_off", channel=0, note=60, velocity=0, time=240),
-        ]
+        ],
     )
-    midi.tracks.append(track)
-    path = tmp_path / "same-channel-overlap.mid"
-    midi.save(path)
 
     loop = midi_to_loop(str(path))
 
@@ -444,25 +438,17 @@ def test_midi_to_loop_pairs_overlapping_same_channel_notes_in_order(tmp_path):
 
 
 def test_midi_to_loop_pairs_same_pitch_across_tracks_by_channel(tmp_path):
-    midi = MidiFile(ticks_per_beat=480)
-    midi.tracks.append(
-        MidiTrack(
-            [
-                Message("note_on", channel=0, note=60, velocity=80, time=0),
-                Message("note_off", channel=0, note=60, velocity=0, time=480),
-            ]
-        )
+    path = _write_midi(
+        tmp_path / "cross-track-channels.mid",
+        [
+            Message("note_on", channel=0, note=60, velocity=80, time=0),
+            Message("note_off", channel=0, note=60, velocity=0, time=480),
+        ],
+        [
+            Message("note_on", channel=1, note=60, velocity=100, time=120),
+            Message("note_off", channel=1, note=60, velocity=0, time=240),
+        ],
     )
-    midi.tracks.append(
-        MidiTrack(
-            [
-                Message("note_on", channel=1, note=60, velocity=100, time=120),
-                Message("note_off", channel=1, note=60, velocity=0, time=240),
-            ]
-        )
-    )
-    path = tmp_path / "cross-track-channels.mid"
-    midi.save(path)
 
     loop = midi_to_loop(str(path))
 
@@ -474,16 +460,14 @@ def test_midi_to_loop_pairs_same_pitch_across_tracks_by_channel(tmp_path):
 
 @pytest.mark.parametrize("ticks_per_beat", [1, 2, 3, 5])
 def test_midi_to_loop_quantizes_low_ppq_timing_to_sixteenths(tmp_path, ticks_per_beat):
-    midi = MidiFile(ticks_per_beat=ticks_per_beat)
-    track = MidiTrack(
+    path = _write_midi(
+        tmp_path / f"ppq-{ticks_per_beat}.mid",
         [
             Message("note_on", note=60, velocity=96, time=4 * ticks_per_beat),
             Message("note_off", note=60, velocity=0, time=ticks_per_beat),
-        ]
+        ],
+        ticks_per_beat=ticks_per_beat,
     )
-    midi.tracks.append(track)
-    path = tmp_path / f"ppq-{ticks_per_beat}.mid"
-    midi.save(path)
 
     loop = midi_to_loop(str(path))
 
@@ -495,25 +479,23 @@ def test_midi_to_loop_quantizes_low_ppq_timing_to_sixteenths(tmp_path, ticks_per
 
 @pytest.mark.parametrize("ticks_per_beat", [0, -24])
 def test_midi_to_loop_rejects_non_ppq_time_divisions(tmp_path, ticks_per_beat):
-    midi = MidiFile(ticks_per_beat=ticks_per_beat)
-    midi.tracks.append(MidiTrack())
-    path = tmp_path / f"division-{ticks_per_beat}.mid"
-    midi.save(path)
+    path = _write_midi(
+        tmp_path / f"division-{ticks_per_beat}.mid", [], ticks_per_beat=ticks_per_beat
+    )
 
     with pytest.raises(ValueError, match="positive PPQ time division"):
         midi_to_loop(str(path))
 
 
 def test_midi_to_loop_skips_notes_beyond_the_first_four_bars(tmp_path):
-    midi = MidiFile(ticks_per_beat=480)
-    track = MidiTrack()
-    track.append(Message("note_on", note=60, velocity=96, time=7680))
-    track.append(Message("note_off", note=60, velocity=96, time=120))
-    track.append(MetaMessage("end_of_track", time=0))
-    midi.tracks.append(track)
-
-    midi_path = tmp_path / "fifth_bar.mid"
-    midi.save(midi_path)
+    midi_path = _write_midi(
+        tmp_path / "fifth_bar.mid",
+        [
+            Message("note_on", note=60, velocity=96, time=7680),
+            Message("note_off", note=60, velocity=96, time=120),
+            MetaMessage("end_of_track", time=0),
+        ],
+    )
 
     loop = midi_to_loop(str(midi_path))
 
@@ -531,16 +513,13 @@ def test_midi_to_loop_skips_notes_beyond_the_first_four_bars(tmp_path):
     ],
 )
 def test_midi_sustain_round_trips_across_bars(tmp_path, ticks, expected_sixteenths):
-    midi = MidiFile(ticks_per_beat=480)
-    track = MidiTrack(
+    source = _write_midi(
+        tmp_path / "sustain.mid",
         [
             Message("note_on", note=60, velocity=96, time=0),
             Message("note_off", note=60, velocity=0, time=ticks),
-        ]
+        ],
     )
-    midi.tracks.append(track)
-    source = tmp_path / "sustain.mid"
-    midi.save(source)
 
     loop = midi_to_loop(str(source))
     assert loop.Bar_1.notes[0].time.duration == expected_sixteenths
@@ -555,16 +534,13 @@ def test_midi_sustain_round_trips_across_bars(tmp_path, ticks, expected_sixteent
 
 
 def test_midi_to_loop_clips_note_at_exact_four_bar_boundary(tmp_path):
-    midi = MidiFile(ticks_per_beat=480)
-    track = MidiTrack(
+    path = _write_midi(
+        tmp_path / "boundary.mid",
         [
             Message("note_on", note=60, velocity=96, time=7560),
             Message("note_off", note=60, velocity=0, time=480),
-        ]
+        ],
     )
-    midi.tracks.append(track)
-    path = tmp_path / "boundary.mid"
-    midi.save(path)
 
     loop = midi_to_loop(str(path))
 
