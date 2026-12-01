@@ -148,51 +148,21 @@ def test_resolve_reasoning_effort_does_not_warn_for_defaults(caplog):
     assert caplog.messages == []
 
 
-def test_generate_midi_routes_to_ollama_and_forwards_temperature(monkeypatch):
-    captured = {}
-
+def test_generate_midi_routes_to_ollama(monkeypatch, sample_loop):
     monkeypatch.setattr(
         runs,
         "get_model_info",
         lambda: {"models": {"OpenAI": {}, "Google": {}, "Anthropic": {}}},
     )
-    monkeypatch.setattr(
-        runs.ollama_api,
-        "get_model_status",
-        lambda model_name, **kwargs: (
-            runs.ollama_api.OllamaModelInspection(model_name, {}, None)
-            if model_name == "llama3"
-            else None
-        ),
+    inspect = create_autospec(
+        runs.ollama_api.get_model_status,
+        return_value=runs.ollama_api.OllamaModelInspection("llama3", {}, None),
     )
-
-    def fake_loop_gen(
-        prompt,
-        model,
-        temp=0.0,
-        host_address=None,
-        system_prompt=None,
-        use_thinking=False,
-        effort="low",
-        model_capabilities=None,
-        request_timeout=None,
-        num_ctx=None,
-    ):
-        captured.update(
-            {
-                "prompt": prompt,
-                "model": model,
-                "temp": temp,
-                "host_address": host_address,
-                "system_prompt": system_prompt,
-                "use_thinking": use_thinking,
-                "effort": effort,
-                "model_capabilities": model_capabilities,
-            }
-        )
-        return "loop", ["message"], 0
-
-    monkeypatch.setattr(runs.ollama_api, "loop_gen", fake_loop_gen)
+    generate = create_autospec(
+        runs.ollama_api.loop_gen, return_value=(sample_loop, [], 0)
+    )
+    monkeypatch.setattr(runs.ollama_api, "get_model_status", inspect)
+    monkeypatch.setattr(runs.ollama_api, "loop_gen", generate)
 
     result = runs.generate_midi(
         "llama3",
@@ -200,21 +170,27 @@ def test_generate_midi_routes_to_ollama_and_forwards_temperature(monkeypatch):
         temp=0.7,
         provider_credentials=ProviderCredentials(ollama_host="http://ollama.test"),
         system_prompt="system",
+        request_timeout=2.5,
     )
 
-    assert result == runs.LoopProviderResult(
-        loop="loop", messages=["message"], cost=0, provider="Ollama"
+    inspect.assert_called_once_with(
+        "llama3", host_address="http://ollama.test", request_timeout=2.5
     )
-    assert captured == {
-        "prompt": "write a loop",
-        "model": "llama3",
-        "temp": 0.7,
-        "host_address": "http://ollama.test",
-        "system_prompt": "system",
-        "use_thinking": False,
-        "effort": "low",
-        "model_capabilities": {},
-    }
+    generate.assert_called_once_with(
+        prompt="write a loop",
+        model="llama3",
+        temp=0.7,
+        host_address="http://ollama.test",
+        system_prompt="system",
+        use_thinking=False,
+        effort="low",
+        model_capabilities={},
+        request_timeout=2.5,
+        num_ctx=None,
+    )
+    assert result == runs.LoopProviderResult(
+        loop=sample_loop, messages=[], cost=0, provider="Ollama"
+    )
 
 
 @pytest.mark.parametrize(

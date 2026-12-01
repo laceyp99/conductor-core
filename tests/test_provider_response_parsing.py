@@ -525,31 +525,19 @@ def test_claude_loop_gen_adds_cache_control_for_large_system_prompt(
     assert captured["system"][0]["cache_control"] == {"type": "ephemeral"}
 
 
-def test_claude_opus_5_uses_adaptive_thinking_and_effort(monkeypatch, sample_loop):
-    captured = {}
-    payload = sample_loop.model_dump_json()
-
-    def fake_create(**kwargs):
-        captured.update(kwargs)
-        return _anthropic_completion(payload)
-
-    fake_client = SimpleNamespace(
-        close=Mock(), messages=SimpleNamespace(create=fake_create)
+def test_claude_opus_5_uses_adaptive_thinking_and_effort(monkeypatch):
+    request = capture_thinking_request(
+        "Anthropic",
+        "claude-opus-5",
+        "loop",
+        monkeypatch,
+        use_thinking=True,
+        effort="max",
     )
-    monkeypatch.setattr(
-        claude_api, "initialize_anthropic_client", lambda api_key: fake_client
-    )
-    monkeypatch.setattr(claude_api.utils, "get_loop_prompt", lambda: "system prompt")
-    monkeypatch.setattr(claude_api.utils, "save_messages_to_json", _fail_save_messages)
-
-    claude_api.loop_gen(
-        "write a loop", "claude-opus-5", use_thinking=True, effort="max"
-    )
-
-    assert captured["thinking"] == {"type": "adaptive"}
-    assert captured["output_config"] == {"effort": "max"}
-    assert "temperature" not in captured
-    assert captured["tool_choice"] == {
+    assert request["thinking"] == {"type": "adaptive"}
+    assert request["output_config"] == {"effort": "max"}
+    assert "temperature" not in request
+    assert request["tool_choice"] == {
         "type": "auto",
         "disable_parallel_tool_use": True,
     }
@@ -584,33 +572,22 @@ def test_claude_always_on_thinking_never_forces_the_output_tool(
         assert request["output_config"] == {"effort": "max"}
 
 
-def test_claude_sonnet_5_5_thinking_off_uses_between_tools(monkeypatch, sample_loop):
-    captured = {}
-    payload = sample_loop.model_dump_json()
-
-    def fake_create(**kwargs):
-        captured.update(kwargs)
-        return _anthropic_completion(payload)
-
-    fake_client = SimpleNamespace(
-        close=Mock(), messages=SimpleNamespace(create=fake_create)
+def test_claude_sonnet_5_5_thinking_off_uses_between_tools(monkeypatch):
+    request = capture_thinking_request(
+        "Anthropic",
+        "claude-sonnet-5-5",
+        "loop",
+        monkeypatch,
+        use_thinking=False,
+        effort="max",
     )
-    monkeypatch.setattr(
-        claude_api, "initialize_anthropic_client", lambda api_key: fake_client
-    )
-    monkeypatch.setattr(claude_api.utils, "get_loop_prompt", lambda: "system prompt")
-
-    claude_api.loop_gen(
-        "write a loop", "claude-sonnet-5-5", use_thinking=False, effort="max"
-    )
-
-    assert captured["thinking"] == {"type": "between_tools"}
-    assert captured["output_config"] == {"effort": "low"}
-    assert captured["tool_choice"] == {
+    assert request["thinking"] == {"type": "between_tools"}
+    assert request["output_config"] == {"effort": "low"}
+    assert request["tool_choice"] == {
         "type": "auto",
         "disable_parallel_tool_use": True,
     }
-    assert "extra_body" not in captured
+    assert "extra_body" not in request
 
 
 @pytest.mark.parametrize("generation", ["loop", "variations"])
@@ -664,53 +641,20 @@ def test_claude_thinking_off_always_forces_the_output_tool(
     assert request.get("thinking", {"type": "disabled"}) == {"type": "disabled"}
 
 
-def test_gemini_disabled_thinking_uses_lowest_effort(monkeypatch, sample_loop):
-    captured = {}
-    response = SimpleNamespace(
-        candidates=[
-            SimpleNamespace(
-                content=SimpleNamespace(
-                    parts=[
-                        SimpleNamespace(
-                            text=sample_loop.model_dump_json(), thought=False
-                        )
-                    ]
-                )
-            )
-        ],
-        usage_metadata=SimpleNamespace(
-            cached_content_token_count=0,
-            prompt_token_count=0,
-            candidates_token_count=0,
-            thoughts_token_count=0,
-        ),
-    )
-
-    def fake_generate_content(**kwargs):
-        captured.update(kwargs)
-        return response
-
-    fake_client = SimpleNamespace(
-        close=Mock(), models=SimpleNamespace(generate_content=fake_generate_content)
-    )
-    monkeypatch.setattr(
-        gemini_api, "initialize_gemini_client", lambda api_key: fake_client
-    )
-    monkeypatch.setattr(gemini_api.utils, "get_loop_prompt", lambda: "system prompt")
-
-    midi_loop, _, _ = gemini_api.loop_gen(
-        "write a loop",
+def test_gemini_disabled_thinking_uses_lowest_effort(monkeypatch):
+    request = capture_thinking_request(
+        "Google",
         "gemini-3.8-flash",
+        "loop",
+        monkeypatch,
         use_thinking=False,
         effort="high",
     )
-
-    assert captured["config"]["thinking_config"].thinking_level.value == "LOW"
-    assert "response_schema" not in captured["config"]
-    assert captured["config"]["response_json_schema"] == (
+    assert request["config"]["thinking_config"].thinking_level.value == "LOW"
+    assert "response_schema" not in request["config"]
+    assert request["config"]["response_json_schema"] == (
         objects.Loop.model_json_schema()
     )
-    assert isinstance(midi_loop, objects.Loop)
 
 
 @pytest.mark.parametrize(
@@ -718,72 +662,26 @@ def test_gemini_disabled_thinking_uses_lowest_effort(monkeypatch, sample_loop):
     [(False, 128), (True, 32768)],
 )
 def test_gemini_budget_thinking_uses_metadata_bounds(
-    monkeypatch, use_thinking, expected_budget, sample_loop
+    monkeypatch, use_thinking, expected_budget
 ):
-    captured = {}
-    response = SimpleNamespace(
-        candidates=[
-            SimpleNamespace(
-                content=SimpleNamespace(
-                    parts=[
-                        SimpleNamespace(
-                            text=sample_loop.model_dump_json(), thought=False
-                        )
-                    ]
-                )
-            )
-        ],
-        usage_metadata=SimpleNamespace(
-            cached_content_token_count=0,
-            prompt_token_count=0,
-            candidates_token_count=0,
-            thoughts_token_count=0,
-        ),
+    request = capture_thinking_request(
+        "Google", "gemini-2.5-pro", "loop", monkeypatch, use_thinking=use_thinking
     )
-
-    def fake_generate_content(**kwargs):
-        captured.update(kwargs)
-        return response
-
-    fake_client = SimpleNamespace(
-        close=Mock(), models=SimpleNamespace(generate_content=fake_generate_content)
-    )
-    monkeypatch.setattr(
-        gemini_api, "initialize_gemini_client", lambda api_key: fake_client
-    )
-    monkeypatch.setattr(gemini_api.utils, "get_loop_prompt", lambda: "system prompt")
-
-    gemini_api.loop_gen("write a loop", "gemini-2.5-pro", use_thinking=use_thinking)
-
-    assert captured["config"]["thinking_config"].thinking_budget == expected_budget
+    assert request["config"]["thinking_config"].thinking_budget == expected_budget
 
 
 @pytest.mark.parametrize("use_thinking", [False, True, None])
-def test_claude_budget_thinking_respects_toggle(monkeypatch, use_thinking, sample_loop):
-    captured = {}
-    payload = sample_loop.model_dump_json()
-
-    def fake_create(**kwargs):
-        captured.update(kwargs)
-        return _anthropic_completion(payload)
-
-    fake_client = SimpleNamespace(
-        close=Mock(), messages=SimpleNamespace(create=fake_create)
+def test_claude_budget_thinking_respects_toggle(monkeypatch, use_thinking):
+    request = capture_thinking_request(
+        "Anthropic", "claude-sonnet-4-5", "loop", monkeypatch, use_thinking=use_thinking
     )
-    monkeypatch.setattr(
-        claude_api, "initialize_anthropic_client", lambda api_key: fake_client
-    )
-    monkeypatch.setattr(claude_api.utils, "get_loop_prompt", lambda: "system prompt")
-
-    claude_api.loop_gen("write a loop", "claude-sonnet-4-5", use_thinking=use_thinking)
-
     if use_thinking:
-        assert captured["thinking"] == {
+        assert request["thinking"] == {
             "type": "enabled",
             "budget_tokens": 59000,
         }
     else:
-        assert "thinking" not in captured
+        assert "thinking" not in request
 
 
 @pytest.mark.parametrize("generate_name", ["loop_gen", "variations_gen"])
@@ -846,50 +744,18 @@ def test_ollama_loop_gen_accepts_missing_thinking(monkeypatch, sample_loop):
     assert cost == 0
 
 
-def test_gemini_loop_gen_omits_unsupported_temperature(monkeypatch, sample_loop):
-    captured = {}
-    response = SimpleNamespace(
-        candidates=[
-            SimpleNamespace(
-                content=SimpleNamespace(
-                    parts=[
-                        SimpleNamespace(
-                            text=sample_loop.model_dump_json(), thought=False
-                        )
-                    ]
-                )
-            )
-        ],
-        usage_metadata=SimpleNamespace(
-            cached_content_token_count=0,
-            prompt_token_count=0,
-            candidates_token_count=0,
-            thoughts_token_count=0,
-        ),
-    )
-
-    def fake_generate_content(**kwargs):
-        captured.update(kwargs)
-        return response
-
-    fake_client = SimpleNamespace(
-        close=Mock(), models=SimpleNamespace(generate_content=fake_generate_content)
-    )
-    monkeypatch.setattr(
-        gemini_api, "initialize_gemini_client", lambda api_key: fake_client
-    )
-    monkeypatch.setattr(gemini_api.utils, "get_loop_prompt", lambda: "system prompt")
-
-    gemini_api.loop_gen(
-        "write a loop",
+def test_gemini_loop_gen_omits_unsupported_temperature(monkeypatch):
+    request = capture_thinking_request(
+        "Google",
         "gemini-3.8-flash",
+        "loop",
+        monkeypatch,
         temp=0.7,
         use_thinking=True,
         effort="medium",
     )
-
-    assert "temperature" not in captured["config"]
-    assert captured["config"]["thinking_config"].thinking_level.value == "MEDIUM"
+    assert "temperature" not in request["config"]
+    assert request["config"]["thinking_config"].thinking_level.value == "MEDIUM"
 
 
 @pytest.mark.parametrize(

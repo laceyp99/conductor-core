@@ -4,6 +4,7 @@ from unittest.mock import Mock
 
 import pytest
 from pydantic import ValidationError
+from thinking_requests import capture_thinking_request
 
 pytest.importorskip("anthropic")
 pytest.importorskip("google.genai")
@@ -226,8 +227,7 @@ def test_anthropic_variation_usage_includes_cache_tokens(monkeypatch, sample_loo
     assert cost == pytest.approx((10 * 1 + 20 * 2 + 5 * 4 + 90 * 8) / 1_000_000)
 
 
-def _fake_gemini_variations(monkeypatch, sample_loop, model_config):
-    """Capture Gemini variation requests made against fake model metadata."""
+def test_google_requests_one_collection_schema(monkeypatch, sample_loop):
     calls = []
     content = json.dumps({"variations": [sample_loop.model_dump()]})
     response = SimpleNamespace(
@@ -250,14 +250,7 @@ def _fake_gemini_variations(monkeypatch, sample_loop, model_config):
     monkeypatch.setattr(
         google.utils,
         "get_model_info",
-        lambda: {"models": {"Google": {"model": model_config}}},
-    )
-    return calls
-
-
-def test_google_requests_one_collection_schema(monkeypatch, sample_loop):
-    calls = _fake_gemini_variations(
-        monkeypatch, sample_loop, {"extended_thinking": False}
+        lambda: {"models": {"Google": {"model": {"extended_thinking": False}}}},
     )
 
     collection, _, cost, usage = google.variations_gen("brief", "model")
@@ -312,13 +305,21 @@ def test_google_variations_thinking_config(
     use_thinking,
     expected_level,
     expected_budget,
-    sample_loop,
 ):
-    calls = _fake_gemini_variations(monkeypatch, sample_loop, model_config)
-
-    google.variations_gen("brief", "model", use_thinking=use_thinking, effort="high")
-
-    thinking = calls[0]["config"]["thinking_config"]
+    monkeypatch.setattr(
+        google.utils,
+        "get_model_info",
+        lambda: {"models": {"Google": {"model": model_config}}},
+    )
+    request = capture_thinking_request(
+        "Google",
+        "model",
+        "variations",
+        monkeypatch,
+        use_thinking=use_thinking,
+        effort="high",
+    )
+    thinking = request["config"]["thinking_config"]
     assert getattr(thinking.thinking_level, "value", None) == expected_level
     assert thinking.thinking_budget == expected_budget
 
@@ -348,49 +349,21 @@ def test_ollama_requests_one_collection_format(monkeypatch, sample_loop):
 
 
 @pytest.mark.parametrize(("use_thinking", "effort"), [(False, "low"), (True, "max")])
-def test_opus_5_5_variations_use_always_on_thinking(
-    monkeypatch, use_thinking, effort, sample_loop
-):
-    calls = []
-    payload = json.dumps({"variations": [sample_loop.model_dump()]})
-    completion = [
-        SimpleNamespace(
-            type="content_block_start",
-            index=0,
-            content_block=SimpleNamespace(
-                type="tool_use", name="build_MIDI_variations"
-            ),
-        ),
-        SimpleNamespace(
-            type="content_block_delta",
-            index=0,
-            delta=SimpleNamespace(partial_json=payload),
-        ),
-        SimpleNamespace(type="content_block_stop", index=0),
-        SimpleNamespace(type="message_stop"),
-    ]
-    client = SimpleNamespace(
-        close=Mock(),
-        messages=SimpleNamespace(
-            create=lambda **kwargs: (
-                calls.append(kwargs) or (event for event in completion)
-            )
-        ),
+def test_opus_5_5_variations_use_always_on_thinking(monkeypatch, use_thinking, effort):
+    request = capture_thinking_request(
+        "Anthropic",
+        "claude-opus-5-5",
+        "variations",
+        monkeypatch,
+        temp=0.5,
+        use_thinking=use_thinking,
+        effort="max",
     )
-    monkeypatch.setattr(
-        anthropic, "initialize_anthropic_client", lambda **kwargs: client
-    )
-
-    collection, _, _, _ = anthropic.variations_gen(
-        "brief", "claude-opus-5-5", temp=0.5, use_thinking=use_thinking, effort="max"
-    )
-
-    assert len(collection.variations) == 1
-    assert calls[0]["max_tokens"] == 128000
-    assert calls[0]["output_config"] == {"effort": effort}
-    assert calls[0]["tool_choice"] == {
+    assert request["max_tokens"] == 128000
+    assert request["output_config"] == {"effort": effort}
+    assert request["tool_choice"] == {
         "type": "auto",
         "disable_parallel_tool_use": True,
     }
-    assert "temperature" not in calls[0]
-    assert "thinking" not in calls[0]
+    assert "temperature" not in request
+    assert "thinking" not in request

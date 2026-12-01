@@ -14,7 +14,6 @@ from conductor_core import (
     ProviderConnectionError,
     ProviderRateLimitError,
     ProviderTimeoutError,
-    routing,
 )
 from conductor_core.providers import anthropic as anthropic_api
 from conductor_core.providers import google as google_api
@@ -418,45 +417,3 @@ def test_initializers_omit_timeout_when_unset(
 
     assert "timeout" not in captured
     assert "http_options" not in captured
-
-
-@pytest.mark.parametrize(
-    ("provider", "model", "adapter_name"),
-    [
-        ("OpenAI", "gpt-4o-mini", "openai_api"),
-        ("Google", "gemini-3.1-flash-lite", "gemini_api"),
-        ("Anthropic", "claude-sonnet-4-5", "claude_api"),
-        ("Ollama", "llama3", "ollama_api"),
-    ],
-)
-def test_routing_forwards_request_timeout(monkeypatch, provider, model, adapter_name):
-    model_info = {"models": {"OpenAI": {}, "Google": {}, "Anthropic": {}}}
-    if provider != "Ollama":
-        model_info["models"][provider][model] = {}
-    monkeypatch.setattr(routing, "get_model_info", lambda: model_info)
-    status_captured = {}
-    if provider == "Ollama":
-        monkeypatch.setattr(
-            routing.ollama_api,
-            "get_model_status",
-            lambda model_name, **kwargs: (
-                status_captured.update(kwargs)
-                or ollama_api.OllamaModelInspection(model_name, {}, None)
-            ),
-        )
-
-    adapter = getattr(routing, adapter_name)
-    captured = {}
-
-    def fake_loop_gen(*args, **kwargs):
-        captured.update(kwargs)
-        return "loop", [], 0
-
-    monkeypatch.setattr(adapter, "loop_gen", fake_loop_gen)
-
-    routing.generate_midi(model, "write a loop", request_timeout=2.5)
-
-    assert captured["request_timeout"] == 2.5
-    if provider == "Ollama":
-        assert status_captured["request_timeout"] == 2.5
-        assert "force_refresh" not in status_captured
