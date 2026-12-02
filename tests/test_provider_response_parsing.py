@@ -225,32 +225,92 @@ def test_claude_streaming_rejects_json_outside_active_tool_block(state):
         claude_api.process_streaming_response(completion, "build_MIDI_loop")
 
 
+_SONNET_45 = "claude-sonnet-4-5"
+
+
+def _usage(input_tokens, output_tokens, cache_creation, cache_read, ttl=None):
+    counts = {
+        "input_tokens": input_tokens,
+        "output_tokens": output_tokens,
+        "cache_creation": cache_creation,
+        "cache_read": cache_read,
+    }
+    if ttl is not None:
+        counts["cache_creation_5m"], counts["cache_creation_1h"] = ttl
+    return counts
+
+
 @pytest.mark.parametrize(
-    ("model", "input_rate", "output_rate", "write_rate", "read_rate"),
+    ("model", "usage", "expected_microdollars"),
     [
-        ("claude-sonnet-4-5", 3.00, 15.00, 3.75, 0.30),
-        ("claude-sonnet-5-5", 2.00, 10.00, 2.50, 0.10),
+        pytest.param(
+            _SONNET_45, _usage(1000, 200, 300, 400), 7245, id="sonnet-4-5-cache"
+        ),
+        pytest.param(
+            "claude-sonnet-5-5",
+            _usage(1000, 200, 300, 400),
+            4790,
+            id="sonnet-5-5-cache",
+        ),
+        pytest.param(
+            _SONNET_45,
+            _usage(1000, 200, 500, 400, ttl=(300, 200)),
+            8445,
+            id="ttl-specific-rates",
+        ),
+        pytest.param(_SONNET_45, _usage(0, 0, 500, 0), 1875, id="omitted-ttl-counts"),
+        pytest.param(
+            _SONNET_45,
+            _usage(0, 0, 500, 0, ttl=(100, 200)),
+            2325,
+            id="ttl-below-aggregate",
+        ),
+        pytest.param(
+            _SONNET_45,
+            _usage(0, 0, 500, 0, ttl=(400, 300)),
+            2550,
+            id="ttl-above-aggregate",
+        ),
+        pytest.param(
+            _SONNET_45,
+            _usage(0, 0, 500, 0, ttl=(-100, -200)),
+            1875,
+            id="negative-ttl-counts",
+        ),
+        pytest.param(
+            _SONNET_45,
+            _usage(0, 0, 500, 0, ttl=(None, None)),
+            1875,
+            id="null-ttl-counts",
+        ),
+        pytest.param(
+            _SONNET_45,
+            _usage(-100, -100, -100, -100, ttl=(50, 50)),
+            0,
+            id="negative-usage",
+        ),
+        pytest.param("not-a-model", _usage(1, 1, 0, 0), None, id="unknown-model"),
+        pytest.param(
+            "test-model", _usage(1000, 200, 300, 400), 6000, id="missing-cache-rates"
+        ),
     ],
 )
-def test_claude_calc_price_uses_reported_cache_creation_and_reads(
-    model, input_rate, output_rate, write_rate, read_rate
-):
-    output = {
-        "input_tokens": 1000,
-        "output_tokens": 200,
-        "cache_creation": 300,
-        "cache_read": 400,
-    }
+def test_claude_calc_price(model, usage, expected_microdollars, monkeypatch):
+    if model == "test-model":
+        cost = {"input": 3.00, "output": 15.00}
+        monkeypatch.setattr(
+            claude_api.utils,
+            "get_model_info",
+            lambda: {"models": {"Anthropic": {model: {"cost": cost}}}},
+        )
 
-    cost = claude_api.calc_price(model, output)
-
-    expected = (
-        (1000 * input_rate / 1_000_000)
-        + (200 * output_rate / 1_000_000)
-        + (300 * write_rate / 1_000_000)
-        + (400 * read_rate / 1_000_000)
-    )
-    assert cost == pytest.approx(expected)
+    price = claude_api.calc_price(model, usage)
+    if expected_microdollars is None:
+        assert price is None
+    elif expected_microdollars == 0:
+        assert price == 0
+    else:
+        assert price == pytest.approx(expected_microdollars / 1_000_000)
 
 
 def test_claude_streaming_usage_preserves_cache_creation_ttl_breakdown():
@@ -350,102 +410,6 @@ def test_claude_streaming_usage_keeps_baseline_when_delta_omits_fields():
     assert output["output_tokens"] == 20
     assert output["cache_creation"] == 70
     assert output["cache_read"] == 30
-
-
-def test_claude_calc_price_uses_ttl_specific_cache_creation_rates():
-    output = {
-        "input_tokens": 1000,
-        "output_tokens": 200,
-        "cache_creation": 500,
-        "cache_creation_5m": 300,
-        "cache_creation_1h": 200,
-        "cache_read": 400,
-    }
-
-    cost = claude_api.calc_price("claude-sonnet-4-5", output)
-
-    expected = (
-        (1000 * 3.00 / 1_000_000)
-        + (200 * 15.00 / 1_000_000)
-        + (300 * 3.75 / 1_000_000)
-        + (200 * 6.00 / 1_000_000)
-        + (400 * 0.30 / 1_000_000)
-    )
-    assert cost == pytest.approx(expected)
-
-
-@pytest.mark.parametrize(
-    ("ttl_usage", "expected_5min", "expected_1hour"),
-    [
-        ({}, 500, 0),
-        ({"cache_creation_5m": 100, "cache_creation_1h": 200}, 300, 200),
-        ({"cache_creation_5m": 400, "cache_creation_1h": 300}, 200, 300),
-        ({"cache_creation_5m": -100, "cache_creation_1h": -200}, 500, 0),
-        ({"cache_creation_5m": None, "cache_creation_1h": None}, 500, 0),
-    ],
-)
-def test_claude_calc_price_reconciles_ttl_breakdown_to_aggregate(
-    ttl_usage, expected_5min, expected_1hour
-):
-    output = {
-        "input_tokens": 0,
-        "output_tokens": 0,
-        "cache_creation": 500,
-        "cache_read": 0,
-        **ttl_usage,
-    }
-
-    cost = claude_api.calc_price("claude-sonnet-4-5", output)
-
-    expected = (expected_5min * 3.75 / 1_000_000) + (expected_1hour * 6.00 / 1_000_000)
-    assert cost == pytest.approx(expected)
-
-
-def test_claude_calc_price_clamps_negative_usage():
-    output = {
-        "input_tokens": -100,
-        "output_tokens": -100,
-        "cache_creation": -100,
-        "cache_creation_5m": 50,
-        "cache_creation_1h": 50,
-        "cache_read": -100,
-    }
-
-    assert claude_api.calc_price("claude-sonnet-4-5", output) == 0
-
-
-def test_claude_calc_price_returns_none_for_unknown_model():
-    output = {
-        "input_tokens": 1,
-        "output_tokens": 1,
-        "cache_creation": 0,
-        "cache_read": 0,
-    }
-
-    assert claude_api.calc_price("not-a-model", output) is None
-
-
-def test_claude_calc_price_tolerates_missing_cache_pricing(monkeypatch):
-    monkeypatch.setattr(
-        claude_api.utils,
-        "get_model_info",
-        lambda: {
-            "models": {
-                "Anthropic": {"test-model": {"cost": {"input": 3.00, "output": 15.00}}}
-            }
-        },
-    )
-    output = {
-        "input_tokens": 1000,
-        "output_tokens": 200,
-        "cache_creation": 300,
-        "cache_read": 400,
-    }
-
-    cost = claude_api.calc_price("test-model", output)
-
-    expected = (1000 * 3.00 / 1_000_000) + (200 * 15.00 / 1_000_000)
-    assert cost == pytest.approx(expected)
 
 
 def test_gemini_process_output_rejects_empty_candidates():
