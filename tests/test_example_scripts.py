@@ -92,6 +92,7 @@ def test_generate_variations_reports_batch_and_progress(engine, batch_result, ca
     [call] = engine.generate_variations.call_args_list
     [request] = call.args
     assert request.count == 4
+    assert (request.effort, request.use_thinking) == ("low", True)
     assert request.model == script.MODEL
     assert not request.render_audio
 
