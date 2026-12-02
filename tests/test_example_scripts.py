@@ -61,44 +61,48 @@ def batch_result():
     )
 
 
-def test_generate_midi_reports_progress_and_returns_result(midi_result, capsys):
+@pytest.fixture
+def engine():
+    return create_autospec(LoopGenerationEngine, instance=True)
+
+
+def test_generate_midi_reports_progress_and_returns_result(engine, midi_result, capsys):
     script = load_script("generate_midi")
+    engine.generate.return_value = midi_result
+    assert script.main(engine=engine) is midi_result
+    assert midi_result.midi_path in capsys.readouterr().out
 
-    class Engine:
-        def generate(self, request, *, progress_callback):
-            assert request.model == script.MODEL
-            assert request.description == script.DESCRIPTION
-            assert request.effort == "low"
-            assert not request.render_audio
-            progress_callback(ProgressEvent("provider_call", "Request started"))
-            return midi_result
+    [call] = engine.generate.call_args_list
+    [request] = call.args
+    assert request.model == script.MODEL
+    assert request.description == script.DESCRIPTION
+    assert request.effort == "low"
+    assert not request.render_audio
 
-    assert script.main(engine=Engine()) is midi_result
-    output = capsys.readouterr().out
-    assert "Request started" in output
-    assert midi_result.midi_path in output
+    call.kwargs["progress_callback"](ProgressEvent("provider_call", "Request started"))
+    assert "Request started" in capsys.readouterr().out
 
 
-def test_generate_variations_reports_batch_and_progress(batch_result, capsys):
+def test_generate_variations_reports_batch_and_progress(engine, batch_result, capsys):
     script = load_script("generate_variations")
+    engine.generate_variations.return_value = batch_result
+    assert script.main(engine=engine) is batch_result
+    assert batch_result.metadata.batch_id in capsys.readouterr().out
 
-    class Engine:
-        def generate_variations(self, request, *, progress_callback):
-            assert request.count == 4
-            assert request.model == script.MODEL
-            assert not request.render_audio
-            progress_callback(
-                ProgressEvent(
-                    "variations", "Saving MIDI", variation_index=0, status="persisting"
-                )
-            )
-            return batch_result
+    [call] = engine.generate_variations.call_args_list
+    [request] = call.args
+    assert request.count == 4
+    assert request.model == script.MODEL
+    assert not request.render_audio
 
-    assert script.main(engine=Engine()) is batch_result
+    call.kwargs["progress_callback"](
+        ProgressEvent(
+            "variations", "Saving MIDI", variation_index=0, status="persisting"
+        )
+    )
     output = capsys.readouterr().out
     assert "variation=1" in output
     assert "persisting" in output
-    assert batch_result.metadata.batch_id in output
 
 
 @pytest.mark.parametrize("name", ["generate_midi", "generate_variations"])
@@ -113,13 +117,13 @@ def test_paid_example_cli_passes_request_options(
     expected_effort,
     thinking,
     render_audio,
+    engine,
     monkeypatch,
     midi_result,
     batch_result,
 ):
     script = SCRIPTS_ROOT / f"{name}.py"
     argv = [str(script), "gpt-6-sol", "--effort", effort, "--render-audio", audio_flag]
-    engine = create_autospec(LoopGenerationEngine, instance=True)
     generate = engine.generate
     generate.return_value = midi_result
     if name == "generate_variations":
@@ -142,14 +146,13 @@ def test_paid_example_cli_passes_request_options(
 
 
 def test_effort_sweep_attempts_every_advertised_effort_after_failure(
-    monkeypatch, capsys, midi_result
+    monkeypatch, capsys, engine, midi_result
 ):
     monkeypatch.syspath_prepend(str(SCRIPTS_ROOT))
     script = load_script("generate_midi_efforts")
     efforts = ["none", "low", "high"]
     metadata = {"models": {"provider": {"example-model": {"effort_options": efforts}}}}
     monkeypatch.setattr(script, "get_model_info", lambda: metadata)
-    engine = create_autospec(LoopGenerationEngine, instance=True)
     engine.generate.side_effect = [
         RuntimeError("provider failure"),
         midi_result,
