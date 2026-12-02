@@ -5,7 +5,7 @@ import sys
 from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import Mock
+from unittest.mock import Mock, create_autospec
 
 import pytest
 
@@ -119,7 +119,7 @@ def test_paid_example_cli_passes_request_options(
 ):
     script = SCRIPTS_ROOT / f"{name}.py"
     argv = [str(script), "gpt-6-sol", "--effort", effort, "--render-audio", audio_flag]
-    engine = Mock(spec=LoopGenerationEngine)
+    engine = create_autospec(LoopGenerationEngine, instance=True)
     generate = engine.generate
     generate.return_value = midi_result
     if name == "generate_variations":
@@ -149,7 +149,7 @@ def test_effort_sweep_attempts_every_advertised_effort_after_failure(
     efforts = ["none", "low", "high"]
     metadata = {"models": {"provider": {"example-model": {"effort_options": efforts}}}}
     monkeypatch.setattr(script, "get_model_info", lambda: metadata)
-    engine = Mock(spec=LoopGenerationEngine)
+    engine = create_autospec(LoopGenerationEngine, instance=True)
     engine.generate.side_effect = [
         RuntimeError("provider failure"),
         midi_result,
