@@ -66,19 +66,24 @@ def test_changelog_accepts_visible_entries(release_check, tmp_path, monkeypatch,
         " - 0000-01-01",
     ],
 )
-def test_changelog_rejects_invalid_heading_dates(
-    release_check, tmp_path, monkeypatch, capsys, suffix
-):
-    changelog = tmp_path / "CHANGELOG.md"
+def test_section_body_rejects_invalid_heading_dates(release_check, capsys, suffix):
     text = f"## [0.8.4]{suffix}\n\n- Fixed MIDI export.\n"
-    changelog.write_text(text, encoding="utf-8")
-    monkeypatch.setattr(release_check, "CHANGELOG_PATH", str(changelog))
-
-    # The gate and release publication use the same date validation.
-    with pytest.raises(SystemExit, match="1"):
-        release_check.changelog_was_handled("0.8.4")
     with pytest.raises(SystemExit, match="1"):
         release_check.section_body(text, "0.8.4")
+    assert "[0.8.4] heading needs a valid YYYY-MM-DD date" in capsys.readouterr().err
+
+
+def test_changelog_gate_rejects_invalid_heading_date(
+    release_check, tmp_path, monkeypatch, capsys
+):
+    changelog = tmp_path / "CHANGELOG.md"
+    changelog.write_text(
+        "## [0.8.4] - 2026-02-29\n\n- Fixed MIDI export.\n", encoding="utf-8"
+    )
+    monkeypatch.setattr(release_check, "CHANGELOG_PATH", str(changelog))
+
+    with pytest.raises(SystemExit, match="1"):
+        release_check.changelog_was_handled("0.8.4")
     assert "[0.8.4] heading needs a valid YYYY-MM-DD date" in capsys.readouterr().err
 
 

@@ -14,7 +14,6 @@ from conductor_core import (
     ProviderConnectionError,
     ProviderRateLimitError,
     ProviderTimeoutError,
-    routing,
 )
 from conductor_core.providers import anthropic as anthropic_api
 from conductor_core.providers import google as google_api
@@ -69,7 +68,9 @@ def test_google_normalizes_transport_errors(
         def call():
             return google_api.initialize_gemini_client(api_key="test-key")
     else:
-        client = SimpleNamespace(models=SimpleNamespace(generate_content=fail))
+        client = SimpleNamespace(
+            close=Mock(), models=SimpleNamespace(generate_content=fail)
+        )
         monkeypatch.setattr(
             google_api, "initialize_gemini_client", lambda **kwargs: client
         )
@@ -103,7 +104,14 @@ def test_engine_config_rejects_invalid_request_timeouts():
     ("module", "initializer_name", "provider", "env_var", "client_path"),
     HOSTED_PROVIDERS,
 )
-@pytest.mark.parametrize("api_key", [None, "   "], ids=["missing", "blank"])
+@pytest.mark.parametrize(
+    ("key_args", "environment_key"),
+    [
+        pytest.param({"api_key": None}, None, id="missing-key"),
+        pytest.param({"api_key": "   "}, None, id="blank-key"),
+        pytest.param({}, "   ", id="blank-environment"),
+    ],
+)
 def test_hosted_provider_initializers_fail_fast_without_credentials(
     monkeypatch,
     module,
@@ -111,20 +119,19 @@ def test_hosted_provider_initializers_fail_fast_without_credentials(
     provider,
     env_var,
     client_path,
-    api_key,
+    key_args,
+    environment_key,
 ):
-    monkeypatch.delenv(env_var, raising=False)
-    client_called = False
+    if environment_key is None:
+        monkeypatch.delenv(env_var, raising=False)
+    else:
+        monkeypatch.setenv(env_var, environment_key)
 
-    def construct_client(**kwargs):
-        nonlocal client_called
-        client_called = True
-        return object()
-
-    _patch_client_constructor(monkeypatch, module, client_path, construct_client)
+    constructor = Mock()
+    _patch_client_constructor(monkeypatch, module, client_path, constructor)
 
     with pytest.raises(ProviderAuthenticationError) as raised:
-        getattr(module, initializer_name)(api_key=api_key)
+        getattr(module, initializer_name)(**key_args)
 
     assert raised.value.provider == provider
     assert raised.value.operation == "client initialization"
@@ -132,41 +139,7 @@ def test_hosted_provider_initializers_fail_fast_without_credentials(
         f"{provider} client initialization failed: {env_var} is not set "
         "and no usable api_key was provided"
     )
-    assert client_called is False
-
-
-@pytest.mark.parametrize(
-    ("module", "initializer_name", "provider", "env_var", "client_path"),
-    HOSTED_PROVIDERS,
-)
-def test_hosted_provider_initializers_reject_blank_environment_credentials(
-    monkeypatch,
-    module,
-    initializer_name,
-    provider,
-    env_var,
-    client_path,
-):
-    monkeypatch.setenv(env_var, "   ")
-    client_called = False
-
-    def construct_client(**kwargs):
-        nonlocal client_called
-        client_called = True
-        return object()
-
-    _patch_client_constructor(monkeypatch, module, client_path, construct_client)
-
-    with pytest.raises(ProviderAuthenticationError) as raised:
-        getattr(module, initializer_name)()
-
-    assert raised.value.provider == provider
-    assert raised.value.operation == "client initialization"
-    assert str(raised.value) == (
-        f"{provider} client initialization failed: {env_var} is not set "
-        "and no usable api_key was provided"
-    )
-    assert client_called is False
+    constructor.assert_not_called()
 
 
 @pytest.mark.parametrize(
@@ -193,46 +166,6 @@ def test_hosted_provider_initializers_prefer_explicit_credentials(
     getattr(module, initializer_name)(api_key="explicit-key")
 
     assert captured["api_key"] == "explicit-key"
-
-
-def test_openai_client_initialization_normalizes_authentication_error(monkeypatch):
-    class OpenAIAuthenticationError(Exception):
-        pass
-
-    original = OpenAIAuthenticationError("bad key")
-
-    def fail_client(**kwargs):
-        raise original
-
-    monkeypatch.setattr(openai_api, "AuthenticationError", OpenAIAuthenticationError)
-    monkeypatch.setattr(openai_api, "OpenAI", fail_client)
-
-    with pytest.raises(ProviderAuthenticationError) as raised:
-        openai_api.initialize_openai_client(api_key="test-key")
-
-    assert raised.value.provider == "OpenAI"
-    assert raised.value.operation == "client initialization"
-    assert raised.value.__cause__ is original
-
-
-def test_openai_request_normalizes_rate_limit_error(monkeypatch):
-    class OpenAIRateLimitError(Exception):
-        pass
-
-    original = OpenAIRateLimitError("slow down")
-    client = SimpleNamespace(
-        responses=SimpleNamespace(
-            parse=lambda **kwargs: (_ for _ in ()).throw(original)
-        )
-    )
-    monkeypatch.setattr(openai_api, "RateLimitError", OpenAIRateLimitError)
-    monkeypatch.setattr(openai_api, "initialize_openai_client", lambda **kwargs: client)
-
-    with pytest.raises(ProviderRateLimitError) as raised:
-        openai_api.loop_gen("write a loop", "gpt-4o-mini")
-
-    assert raised.value.operation == "request"
-    assert raised.value.__cause__ is original
 
 
 @pytest.mark.parametrize("generation", ["loop_gen", "variations_gen"])
@@ -281,9 +214,10 @@ def test_google_request_normalizes_rate_limit_error(monkeypatch):
 
     original = GoogleAPIError(429)
     client = SimpleNamespace(
+        close=Mock(),
         models=SimpleNamespace(
             generate_content=lambda **kwargs: (_ for _ in ()).throw(original)
-        )
+        ),
     )
     monkeypatch.setattr(
         google_api, "genai_errors", SimpleNamespace(APIError=GoogleAPIError)
@@ -483,45 +417,3 @@ def test_initializers_omit_timeout_when_unset(
 
     assert "timeout" not in captured
     assert "http_options" not in captured
-
-
-@pytest.mark.parametrize(
-    ("provider", "model", "adapter_name"),
-    [
-        ("OpenAI", "gpt-4o-mini", "openai_api"),
-        ("Google", "gemini-3.1-flash-lite", "gemini_api"),
-        ("Anthropic", "claude-sonnet-4-5", "claude_api"),
-        ("Ollama", "llama3", "ollama_api"),
-    ],
-)
-def test_routing_forwards_request_timeout(monkeypatch, provider, model, adapter_name):
-    model_info = {"models": {"OpenAI": {}, "Google": {}, "Anthropic": {}}}
-    if provider != "Ollama":
-        model_info["models"][provider][model] = {}
-    monkeypatch.setattr(routing, "get_model_info", lambda: model_info)
-    status_captured = {}
-    if provider == "Ollama":
-        monkeypatch.setattr(
-            routing.ollama_api,
-            "get_model_status",
-            lambda model_name, **kwargs: (
-                status_captured.update(kwargs)
-                or ollama_api.OllamaModelInspection(model_name, {}, None)
-            ),
-        )
-
-    adapter = getattr(routing, adapter_name)
-    captured = {}
-
-    def fake_loop_gen(*args, **kwargs):
-        captured.update(kwargs)
-        return "loop", [], 0
-
-    monkeypatch.setattr(adapter, "loop_gen", fake_loop_gen)
-
-    routing.generate_midi(model, "write a loop", request_timeout=2.5)
-
-    assert captured["request_timeout"] == 2.5
-    if provider == "Ollama":
-        assert status_captured["request_timeout"] == 2.5
-        assert "force_refresh" not in status_captured

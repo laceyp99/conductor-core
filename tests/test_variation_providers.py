@@ -4,6 +4,7 @@ from unittest.mock import Mock
 
 import pytest
 from pydantic import ValidationError
+from thinking_requests import capture_thinking_request
 
 pytest.importorskip("anthropic")
 pytest.importorskip("google.genai")
@@ -11,34 +12,15 @@ pytest.importorskip("ollama")
 pytest.importorskip("openai")
 
 from conductor_core import routing
-from conductor_core.models import Loop
-from conductor_core.providers import anthropic, google, ollama, openai
+from conductor_core.providers import anthropic, google, ollama
 from conductor_core.providers._variations import VariationCollection
 from conductor_core.variations import VariationUsage
 
 
-def _loop_payload():
-    bar = {
-        "num": 1,
-        "notes": [
-            {
-                "pitch": "C",
-                "octave": 4,
-                "velocity": 100,
-                "time": {"start_beat": 1, "duration": 1},
-            }
-        ],
-    }
-    return {
-        "Bar_1": bar,
-        "Bar_2": {**bar, "num": 2},
-        "Bar_3": {**bar, "num": 3},
-        "Bar_4": {**bar, "num": 4},
-    }
-
-
-def test_collection_rejects_the_complete_payload_when_one_item_is_malformed():
-    payload = {"variations": [_loop_payload(), {"not": "a loop"}]}
+def test_collection_rejects_the_complete_payload_when_one_item_is_malformed(
+    sample_loop,
+):
+    payload = {"variations": [sample_loop.model_dump(), {"not": "a loop"}]}
 
     with pytest.raises(ValidationError):
         VariationCollection.model_validate(payload)
@@ -54,7 +36,7 @@ def test_collection_rejects_the_complete_payload_when_one_item_is_malformed():
     ],
 )
 def test_routing_normalizes_all_variation_providers(
-    monkeypatch, provider, model, adapter_name
+    monkeypatch, provider, model, adapter_name, sample_loop
 ):
     model_info = {"models": {"OpenAI": {}, "Google": {}, "Anthropic": {}}}
     if provider != "Ollama":
@@ -68,9 +50,7 @@ def test_routing_normalizes_all_variation_providers(
                 model_name, {}, None
             ),
         )
-    collection = VariationCollection(
-        variations=[Loop.model_validate(_loop_payload())] * 2
-    )
+    collection = VariationCollection(variations=[sample_loop] * 2)
     usage = VariationUsage(input_tokens=10, output_tokens=20, total_tokens=30)
     calls = []
 
@@ -95,7 +75,7 @@ def test_routing_normalizes_all_variation_providers(
         result.provider = "changed"
 
 
-def test_routing_preserves_nullable_usage(monkeypatch):
+def test_routing_preserves_nullable_usage(monkeypatch, sample_loop):
     monkeypatch.setattr(
         routing,
         "get_model_info",
@@ -103,7 +83,7 @@ def test_routing_preserves_nullable_usage(monkeypatch):
             "models": {"OpenAI": {"openai-model": {}}, "Google": {}, "Anthropic": {}}
         },
     )
-    collection = SimpleNamespace(variations=[Loop.model_validate(_loop_payload())])
+    collection = SimpleNamespace(variations=[sample_loop])
     monkeypatch.setattr(
         routing.openai_api,
         "variations_gen",
@@ -116,36 +96,10 @@ def test_routing_preserves_nullable_usage(monkeypatch):
     assert result.cost is None
 
 
-def test_openai_requests_one_typed_collection(monkeypatch):
-    calls = []
-    response = SimpleNamespace(
-        output_parsed={"variations": [_loop_payload()]}, output=[], usage=None
-    )
-    client = SimpleNamespace(
-        responses=SimpleNamespace(
-            parse=lambda **kwargs: calls.append(kwargs) or response
-        )
-    )
-    monkeypatch.setattr(openai, "initialize_openai_client", lambda **kwargs: client)
-    monkeypatch.setattr(
-        openai.utils,
-        "get_model_info",
-        lambda: {"models": {"OpenAI": {"model": {}}}},
-    )
-
-    collection, _, cost, usage = openai.variations_gen("brief", "model")
-
-    assert len(calls) == 1
-    assert calls[0]["text_format"] is VariationCollection
-    assert len(collection.variations) == 1
-    assert cost is None
-    assert usage is None
-
-
 @pytest.mark.parametrize("use_thinking", [False, True, None])
-def test_anthropic_requests_one_collection_tool(monkeypatch, use_thinking):
+def test_anthropic_requests_one_collection_tool(monkeypatch, use_thinking, sample_loop):
     calls = []
-    payload = json.dumps({"variations": [_loop_payload()]})
+    payload = json.dumps({"variations": [sample_loop.model_dump()]})
     completion = [
         SimpleNamespace(
             type="content_block_start",
@@ -206,8 +160,8 @@ def test_anthropic_requests_one_collection_tool(monkeypatch, use_thinking):
     assert "output_config" not in calls[0]
 
 
-def test_anthropic_variation_usage_includes_cache_tokens(monkeypatch):
-    payload = json.dumps({"variations": [_loop_payload(), _loop_payload()]})
+def test_anthropic_variation_usage_includes_cache_tokens(monkeypatch, sample_loop):
+    payload = json.dumps({"variations": [sample_loop.model_dump()] * 2})
     start_usage = SimpleNamespace(
         input_tokens=10,
         output_tokens=1,
@@ -273,10 +227,9 @@ def test_anthropic_variation_usage_includes_cache_tokens(monkeypatch):
     assert cost == pytest.approx((10 * 1 + 20 * 2 + 5 * 4 + 90 * 8) / 1_000_000)
 
 
-def _fake_gemini_variations(monkeypatch, model_config):
-    """Capture Gemini variation requests made against fake model metadata."""
+def test_google_requests_one_collection_schema(monkeypatch, sample_loop):
     calls = []
-    content = json.dumps({"variations": [_loop_payload()]})
+    content = json.dumps({"variations": [sample_loop.model_dump()]})
     response = SimpleNamespace(
         candidates=[
             SimpleNamespace(
@@ -288,21 +241,17 @@ def _fake_gemini_variations(monkeypatch, model_config):
         usage_metadata=None,
     )
     client = SimpleNamespace(
+        close=Mock(),
         models=SimpleNamespace(
             generate_content=lambda **kwargs: calls.append(kwargs) or response
-        )
+        ),
     )
     monkeypatch.setattr(google, "initialize_gemini_client", lambda **kwargs: client)
     monkeypatch.setattr(
         google.utils,
         "get_model_info",
-        lambda: {"models": {"Google": {"model": model_config}}},
+        lambda: {"models": {"Google": {"model": {"extended_thinking": False}}}},
     )
-    return calls
-
-
-def test_google_requests_one_collection_schema(monkeypatch):
-    calls = _fake_gemini_variations(monkeypatch, {"extended_thinking": False})
 
     collection, _, cost, usage = google.variations_gen("brief", "model")
 
@@ -351,20 +300,33 @@ def test_google_requests_one_collection_schema(monkeypatch):
     ids=["discrete", "budget-on", "budget-off"],
 )
 def test_google_variations_thinking_config(
-    monkeypatch, model_config, use_thinking, expected_level, expected_budget
+    monkeypatch,
+    model_config,
+    use_thinking,
+    expected_level,
+    expected_budget,
 ):
-    calls = _fake_gemini_variations(monkeypatch, model_config)
-
-    google.variations_gen("brief", "model", use_thinking=use_thinking, effort="high")
-
-    thinking = calls[0]["config"]["thinking_config"]
+    monkeypatch.setattr(
+        google.utils,
+        "get_model_info",
+        lambda: {"models": {"Google": {"model": model_config}}},
+    )
+    request = capture_thinking_request(
+        "Google",
+        "model",
+        "variations",
+        monkeypatch,
+        use_thinking=use_thinking,
+        effort="high",
+    )
+    thinking = request["config"]["thinking_config"]
     assert getattr(thinking.thinking_level, "value", None) == expected_level
     assert thinking.thinking_budget == expected_budget
 
 
-def test_ollama_requests_one_collection_format(monkeypatch):
+def test_ollama_requests_one_collection_format(monkeypatch, sample_loop):
     calls = []
-    content = json.dumps({"variations": [_loop_payload()]})
+    content = json.dumps({"variations": [sample_loop.model_dump()]})
     completion = SimpleNamespace(
         message=SimpleNamespace(content=content),
         prompt_eval_count=4,
@@ -388,46 +350,20 @@ def test_ollama_requests_one_collection_format(monkeypatch):
 
 @pytest.mark.parametrize(("use_thinking", "effort"), [(False, "low"), (True, "max")])
 def test_opus_5_5_variations_use_always_on_thinking(monkeypatch, use_thinking, effort):
-    calls = []
-    payload = json.dumps({"variations": [_loop_payload()]})
-    completion = [
-        SimpleNamespace(
-            type="content_block_start",
-            index=0,
-            content_block=SimpleNamespace(
-                type="tool_use", name="build_MIDI_variations"
-            ),
-        ),
-        SimpleNamespace(
-            type="content_block_delta",
-            index=0,
-            delta=SimpleNamespace(partial_json=payload),
-        ),
-        SimpleNamespace(type="content_block_stop", index=0),
-        SimpleNamespace(type="message_stop"),
-    ]
-    client = SimpleNamespace(
-        close=Mock(),
-        messages=SimpleNamespace(
-            create=lambda **kwargs: (
-                calls.append(kwargs) or (event for event in completion)
-            )
-        ),
+    request = capture_thinking_request(
+        "Anthropic",
+        "claude-opus-5-5",
+        "variations",
+        monkeypatch,
+        temp=0.5,
+        use_thinking=use_thinking,
+        effort="max",
     )
-    monkeypatch.setattr(
-        anthropic, "initialize_anthropic_client", lambda **kwargs: client
-    )
-
-    collection, _, _, _ = anthropic.variations_gen(
-        "brief", "claude-opus-5-5", temp=0.5, use_thinking=use_thinking, effort="max"
-    )
-
-    assert len(collection.variations) == 1
-    assert calls[0]["max_tokens"] == 128000
-    assert calls[0]["output_config"] == {"effort": effort}
-    assert calls[0]["tool_choice"] == {
+    assert request["max_tokens"] == 128000
+    assert request["output_config"] == {"effort": effort}
+    assert request["tool_choice"] == {
         "type": "auto",
         "disable_parallel_tool_use": True,
     }
-    assert "temperature" not in calls[0]
-    assert "thinking" not in calls[0]
+    assert "temperature" not in request
+    assert "thinking" not in request

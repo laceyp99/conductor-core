@@ -117,65 +117,33 @@ def test_advertised_enharmonic_spellings_convert_to_midi(note_factory):
 @pytest.mark.parametrize(
     ("pitch", "octave", "expected_midi_number"),
     [
-        ("C", 4, 60),
-        ("F♯", 3, 54),
-        ("A♭", 4, 68),
-        ("C♯", 4, 61),
+        pytest.param("C", 4, 60, id="middle-c"),
+        pytest.param("F♯", 3, 54, id="unicode-f-sharp"),
+        pytest.param("A♭", 4, 68, id="unicode-a-flat"),
+        pytest.param("C♯", 4, 61, id="unicode-c-sharp"),
+        pytest.param("Dbb", 4, 60, id="d-double-flat"),
+        pytest.param("Ebb", 4, 62, id="e-double-flat"),
+        pytest.param("Fbb", 4, 63, id="f-double-flat"),
+        pytest.param("Gbb", 4, 65, id="g-double-flat"),
+        pytest.param("Abb", 4, 67, id="a-double-flat"),
+        pytest.param("Bbb", 4, 69, id="b-double-flat"),
+        pytest.param("Cb", 4, 59, id="previous-octave-c-flat"),
+        pytest.param("C♭", 4, 59, id="previous-octave-unicode-c-flat"),
+        pytest.param("Cbb", 4, 58, id="previous-octave-c-double-flat"),
+        pytest.param("C𝄫", 4, 58, id="previous-octave-unicode-c-double-flat"),
+        pytest.param("B#", 4, 72, id="next-octave-b-sharp"),
+        pytest.param("B♯", 4, 72, id="next-octave-unicode-b-sharp"),
+        pytest.param("B##", 4, 73, id="next-octave-b-double-sharp"),
+        pytest.param("B𝄪", 4, 73, id="next-octave-unicode-b-double-sharp"),
     ],
 )
-def test_calculate_midi_number_normalizes_pitch_names(
+def test_calculate_midi_number_from_pitch_and_octave(
     note_factory,
     pitch,
     octave,
     expected_midi_number,
 ):
     note = note_factory(pitch=pitch, octave=octave)
-
-    assert utils.calculate_midi_number(note) == expected_midi_number
-
-
-@pytest.mark.parametrize(
-    ("pitch", "octave", "expected_midi_number"),
-    [
-        ("Dbb", 4, 60),
-        ("Ebb", 4, 62),
-        ("Fbb", 4, 63),
-        ("Gbb", 4, 65),
-        ("Abb", 4, 67),
-        ("Bbb", 4, 69),
-        ("Cbb", 4, 58),
-    ],
-)
-def test_calculate_midi_number_supports_ascii_double_flats(
-    note_factory,
-    pitch,
-    octave,
-    expected_midi_number,
-):
-    note = note_factory(pitch=pitch, octave=octave)
-
-    assert utils.calculate_midi_number(note) == expected_midi_number
-
-
-@pytest.mark.parametrize(
-    ("pitch", "expected_midi_number"),
-    [
-        ("Cb", 59),
-        ("C♭", 59),
-        ("Cbb", 58),
-        ("C𝄫", 58),
-        ("B#", 72),
-        ("B♯", 72),
-        ("B##", 73),
-        ("B𝄪", 73),
-    ],
-)
-def test_calculate_midi_number_preserves_enharmonic_octave_boundaries(
-    note_factory,
-    pitch,
-    expected_midi_number,
-):
-    note = note_factory(pitch=pitch, octave=4)
 
     assert utils.calculate_midi_number(note) == expected_midi_number
 

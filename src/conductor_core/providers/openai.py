@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+from contextlib import closing
 from typing import TYPE_CHECKING, NoReturn, NotRequired, cast
 
 from typing_extensions import TypedDict
@@ -184,10 +185,6 @@ def loop_gen(
     effort_options = model_config.get("effort_options") or []
     effort = _resolve_discrete_effort(model, effort_options, use_thinking, effort)
 
-    client = initialize_openai_client(
-        api_key=api_key,
-        **({"timeout": request_timeout} if request_timeout is not None else {}),
-    )
     loop_prompt = system_prompt or utils.get_loop_prompt()
     messages: list[ProviderMessage] = [
         {"role": "system", "content": loop_prompt},
@@ -207,16 +204,22 @@ def loop_gen(
     elif model_config.get("temperature_supported", True):
         request_params["temperature"] = temp
 
-    try:
-        response = client.responses.parse(**request_params)
-    except (
-        AuthenticationError,
-        RateLimitError,
-        APITimeoutError,
-        APIConnectionError,
-        APIError,
-    ) as exc:
-        _raise_openai_error(exc, "request")
+    with closing(
+        initialize_openai_client(
+            api_key=api_key,
+            **({"timeout": request_timeout} if request_timeout is not None else {}),
+        )
+    ) as client:
+        try:
+            response = client.responses.parse(**request_params)
+        except (
+            AuthenticationError,
+            RateLimitError,
+            APITimeoutError,
+            APIConnectionError,
+            APIError,
+        ) as exc:
+            _raise_openai_error(exc, "request")
 
     if response.output_parsed is None:
         raise ValueError("OpenAI response did not include parsed loop content.")
@@ -251,10 +254,6 @@ def variations_gen(
     effort_options = model_config.get("effort_options") or []
     effort = _resolve_discrete_effort(model, effort_options, use_thinking, effort)
 
-    client = initialize_openai_client(
-        api_key=api_key,
-        **({"timeout": request_timeout} if request_timeout is not None else {}),
-    )
     loop_prompt = system_prompt or utils.get_variation_prompt()
     messages: list[ProviderMessage] = [
         {"role": "system", "content": loop_prompt},
@@ -271,16 +270,22 @@ def variations_gen(
         request_params["reasoning"] = _reasoning_params(effort)
     elif model_config.get("temperature_supported", True):
         request_params["temperature"] = temp
-    try:
-        response = client.responses.parse(**request_params)
-    except (
-        AuthenticationError,
-        RateLimitError,
-        APITimeoutError,
-        APIConnectionError,
-        APIError,
-    ) as exc:
-        _raise_openai_error(exc, "request")
+    with closing(
+        initialize_openai_client(
+            api_key=api_key,
+            **({"timeout": request_timeout} if request_timeout is not None else {}),
+        )
+    ) as client:
+        try:
+            response = client.responses.parse(**request_params)
+        except (
+            AuthenticationError,
+            RateLimitError,
+            APITimeoutError,
+            APIConnectionError,
+            APIError,
+        ) as exc:
+            _raise_openai_error(exc, "request")
     if response.output_parsed is None:
         raise ValueError("OpenAI response did not include parsed variation content.")
     collection = VariationCollection.model_validate(response.output_parsed)

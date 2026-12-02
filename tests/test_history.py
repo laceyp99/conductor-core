@@ -24,6 +24,17 @@ def _write_binary_file(path: Path, content: bytes = b"test-data"):
     return path
 
 
+def _generation_fields(*, prompt: str = "prompt", key: str = "C", scale: str = "major"):
+    return {
+        "prompt": prompt,
+        "key": key,
+        "scale": scale,
+        "model": "model",
+        "provider": "OpenAI",
+        "temperature": 0.0,
+    }
+
+
 def _write_generation_metadata(
     base_dir: Path,
     *,
@@ -293,15 +304,10 @@ def test_finalize_generation_discards_audio_after_reported_render_failure(
     _write_binary_file(Path(workspace.audio_path), b"partial")
 
     metadata = history.finalize_generation(
-        workspace=workspace,
-        prompt="warm rhodes loop",
-        key="D",
-        scale="minor",
-        model="gpt-4o-mini",
-        provider="OpenAI",
-        temperature=0.3,
+        workspace,
         soundfont="custom.sf2",
         audio_render_succeeded=False,
+        **_generation_fields(),
     )
 
     assert metadata.audio_path is None
@@ -316,15 +322,7 @@ def test_finalize_generation_requires_direct_written_midi(
     workspace = history.create_generation_workspace()
 
     with pytest.raises(FileNotFoundError):
-        history.finalize_generation(
-            workspace=workspace,
-            prompt="warm rhodes loop",
-            key="D",
-            scale="minor",
-            model="gpt-4o-mini",
-            provider="OpenAI",
-            temperature=0.3,
-        )
+        history.finalize_generation(workspace, **_generation_fields())
 
     assert not (isolated_history_dir / "gen_fixed_id" / "metadata.json").exists()
 
@@ -340,15 +338,10 @@ def test_finalize_generation_rejects_protection_exceeding_capacity(
     with pytest.raises(ValueError, match="protected generation count exceeds"):
         store.finalize_generation(
             workspace,
-            "prompt",
-            "C",
-            "major",
-            "model",
-            "OpenAI",
-            0.0,
             protected_generation_ids=(workspace.id, "other")
             if include_current
             else ("other",),
+            **_generation_fields(),
         )
 
     assert not Path(workspace.metadata_path).exists()
@@ -369,13 +362,8 @@ def test_finalize_generation_merges_and_deduplicates_protection(tmp_path):
 
     metadata = store.finalize_generation(
         workspace,
-        "prompt",
-        "C",
-        "major",
-        "model",
-        "OpenAI",
-        0.0,
         protected_generation_ids=("protected", "protected", workspace.id, workspace.id),
+        **_generation_fields(),
     )
 
     assert store.get_generation(workspace.id) == metadata
@@ -397,15 +385,7 @@ def test_finalize_generation_replaces_hard_linked_metadata_without_overwriting_t
     victim.write_text("keep", encoding="utf-8")
     os.link(victim, workspace.metadata_path)
 
-    metadata = store.finalize_generation(
-        workspace=workspace,
-        prompt="prompt",
-        key="C",
-        scale="major",
-        model="model",
-        provider="OpenAI",
-        temperature=0.0,
-    )
+    metadata = store.finalize_generation(workspace, **_generation_fields())
 
     assert victim.read_text(encoding="utf-8") == "keep"
     assert not os.path.samefile(victim, workspace.metadata_path)
@@ -421,15 +401,7 @@ def test_finalize_generation_rejects_hard_linked_midi(tmp_path, monkeypatch):
     os.link(source, workspace.midi_path)
 
     with pytest.raises(ValueError, match="must not be hard linked"):
-        store.finalize_generation(
-            workspace=workspace,
-            prompt="prompt",
-            key="C",
-            scale="major",
-            model="model",
-            provider="OpenAI",
-            temperature=0.0,
-        )
+        store.finalize_generation(workspace, **_generation_fields())
 
     assert source.read_bytes() == b"midi"
     assert not Path(workspace.metadata_path).exists()
@@ -446,15 +418,7 @@ def test_cleanup_generation_workspace_removes_only_unfinalized_directories(
 
     workspace = history.create_generation_workspace()
     _write_binary_file(Path(workspace.midi_path), b"midi")
-    history.finalize_generation(
-        workspace=workspace,
-        prompt="warm rhodes loop",
-        key="D",
-        scale="minor",
-        model="gpt-4o-mini",
-        provider="OpenAI",
-        temperature=0.3,
-    )
+    history.finalize_generation(workspace, **_generation_fields())
 
     assert history.cleanup_generation_workspace(workspace) is False
     assert (isolated_history_dir / "gen_fixed_id").exists()
@@ -468,15 +432,7 @@ def test_store_rejects_workspace_from_another_artifact_root(tmp_path, monkeypatc
     _write_binary_file(Path(workspace.midi_path), b"midi")
 
     with pytest.raises(ValueError, match="does not match generation"):
-        second_store.finalize_generation(
-            workspace=workspace,
-            prompt="prompt",
-            key="C",
-            scale="major",
-            model="model",
-            provider="OpenAI",
-            temperature=0.0,
-        )
+        second_store.finalize_generation(workspace, **_generation_fields())
 
     with pytest.raises(ValueError, match="does not match generation"):
         second_store.cleanup_generation_workspace(workspace)
@@ -501,7 +457,9 @@ def test_store_rejects_workspace_with_mixed_canonical_paths(tmp_path, monkeypatc
     assert victim.exists()
 
 
-def test_load_history_allows_older_entries_without_soundfont(isolated_history_dir):
+def test_load_history_sorts_newest_first_and_accepts_missing_legacy_soundfont(
+    isolated_history_dir,
+):
     now = datetime.now(UTC)
     _write_generation_metadata(
         isolated_history_dir,
@@ -542,18 +500,6 @@ def test_load_history_allows_legacy_entries_without_reasoning_settings(
     assert len(loaded) == 1
     assert loaded[0].use_thinking is None
     assert loaded[0].effort is None
-
-
-def test_load_history_sorts_newest_first(isolated_history_dir):
-    now = datetime.now(UTC)
-    _write_generation_metadata(
-        isolated_history_dir, gen_id="older", timestamp=now - timedelta(days=1)
-    )
-    _write_generation_metadata(isolated_history_dir, gen_id="newer", timestamp=now)
-
-    loaded = history.load_history()
-
-    assert [entry.id for entry in loaded] == ["newer", "older"]
 
 
 def test_load_history_skips_missing_and_malformed_metadata(isolated_history_dir):
@@ -623,14 +569,9 @@ def test_load_history_allows_missing_optional_artifacts(tmp_path, monkeypatch):
     _write_binary_file(Path(workspace.audio_path), b"audio")
     Path(workspace.messages_path).write_text("[]", encoding="utf-8")
     store.finalize_generation(
-        workspace=workspace,
-        prompt="prompt",
-        key="C",
-        scale="major",
-        model="model",
-        provider="OpenAI",
-        temperature=0.0,
+        workspace,
         soundfont="soundfont.sf2",
+        **_generation_fields(),
     )
     Path(workspace.audio_path).unlink()
     Path(workspace.messages_path).unlink()
@@ -683,14 +624,9 @@ def test_copied_history_reconstructs_artifact_paths_under_new_root(
     _write_binary_file(Path(workspace.audio_path), b"audio")
     Path(workspace.messages_path).write_text("[]", encoding="utf-8")
     source_store.finalize_generation(
-        workspace=workspace,
-        prompt="prompt",
-        key="C",
-        scale="major",
-        model="model",
-        provider="OpenAI",
-        temperature=0.0,
+        workspace,
         soundfont=str(tmp_path / "fonts" / "soundfont.sf2"),
+        **_generation_fields(),
     )
     stored_text = (source_root / "gen_fixed_id" / "metadata.json").read_text(
         encoding="utf-8"
@@ -828,26 +764,6 @@ def test_store_rejects_generation_symlink_that_escapes_root(tmp_path):
     assert (victim / "keep.txt").read_text(encoding="utf-8") == "keep"
 
 
-def test_enforce_limit_removes_oldest_generations(isolated_history_dir):
-    now = datetime.now(UTC)
-    _write_generation_metadata(
-        isolated_history_dir, gen_id="oldest", timestamp=now - timedelta(days=2)
-    )
-    _write_generation_metadata(
-        isolated_history_dir, gen_id="middle", timestamp=now - timedelta(days=1)
-    )
-    _write_generation_metadata(isolated_history_dir, gen_id="newest", timestamp=now)
-
-    history._enforce_limit(isolated_history_dir)
-    assert len(list(isolated_history_dir.iterdir())) == 3
-
-    history._enforce_limit(isolated_history_dir, max_generations=2)
-
-    remaining = {path.name for path in isolated_history_dir.iterdir()}
-
-    assert remaining == {"gen_middle", "gen_newest"}
-
-
 def test_default_store_keeps_every_generation(tmp_path):
     root = tmp_path / "generations"
     now = datetime.now(UTC)
@@ -859,39 +775,26 @@ def test_default_store_keeps_every_generation(tmp_path):
     workspace = store.create_generation_workspace()
     Path(workspace.midi_path).write_bytes(b"midi")
 
-    store.finalize_generation(workspace, "prompt", "C", "major", "model", "OpenAI", 0.0)
+    store.finalize_generation(workspace, **_generation_fields())
 
     assert len(store.load_history()) == 26
 
 
-def test_enforce_limit_counts_generation_missing_midi(isolated_history_dir):
+@pytest.mark.parametrize("missing_midi_id", ["older", "newer"])
+def test_enforce_limit_counts_generation_missing_midi(
+    isolated_history_dir, missing_midi_id
+):
     now = datetime.now(UTC)
-    corrupt_dir = _write_generation_metadata(
-        isolated_history_dir, gen_id="corrupt", timestamp=now - timedelta(days=1)
-    )
-    (corrupt_dir / "loop.mid").unlink()
-    _write_generation_metadata(isolated_history_dir, gen_id="newer", timestamp=now)
+    for gen_id, timestamp in [("older", now - timedelta(days=1)), ("newer", now)]:
+        directory = _write_generation_metadata(
+            isolated_history_dir, gen_id=gen_id, timestamp=timestamp
+        )
+        if gen_id == missing_midi_id:
+            (directory / "loop.mid").unlink()
 
     history._enforce_limit(isolated_history_dir, max_generations=1)
 
     assert {path.name for path in isolated_history_dir.iterdir()} == {"gen_newer"}
-
-
-def test_enforce_limit_newer_corrupt_generation_displaces_older_valid_generation(
-    isolated_history_dir,
-):
-    now = datetime.now(UTC)
-    _write_generation_metadata(
-        isolated_history_dir, gen_id="older", timestamp=now - timedelta(days=1)
-    )
-    corrupt_dir = _write_generation_metadata(
-        isolated_history_dir, gen_id="corrupt", timestamp=now
-    )
-    (corrupt_dir / "loop.mid").unlink()
-
-    history._enforce_limit(isolated_history_dir, max_generations=1)
-
-    assert {path.name for path in isolated_history_dir.iterdir()} == {"gen_corrupt"}
 
 
 def test_enforce_limit_does_not_delete_active_workspace(tmp_path, monkeypatch):
@@ -905,73 +808,46 @@ def test_enforce_limit_does_not_delete_active_workspace(tmp_path, monkeypatch):
     _write_binary_file(Path(completed_workspace.midi_path), b"completed-midi")
 
     store.finalize_generation(
-        workspace=completed_workspace,
-        prompt="completed prompt",
-        key="C",
-        scale="major",
-        model="model",
-        provider="OpenAI",
-        temperature=0.0,
+        completed_workspace, **_generation_fields(prompt="completed prompt")
     )
 
     assert Path(active_workspace.midi_path).read_bytes() == b"active-midi"
     assert {path.name for path in root.iterdir()} == {"gen_active", "gen_completed"}
 
     store.finalize_generation(
-        workspace=active_workspace,
-        prompt="active prompt",
-        key="D",
-        scale="minor",
-        model="model",
-        provider="OpenAI",
-        temperature=0.0,
+        active_workspace,
+        **_generation_fields(prompt="active prompt", key="D", scale="minor"),
     )
 
     assert {path.name for path in root.iterdir()} == {"gen_active"}
 
 
-def test_filesystem_artifact_store_enforces_its_own_limit(tmp_path, monkeypatch):
+@pytest.mark.parametrize(
+    ("limit", "expected_directories"),
+    [
+        pytest.param(1, {"gen_03"}, id="keep-one"),
+        pytest.param(2, {"gen_02", "gen_03"}, id="keep-two"),
+        pytest.param(None, {"gen_01", "gen_02", "gen_03"}, id="unlimited"),
+    ],
+)
+def test_filesystem_artifact_store_retains_expected_generations(
+    tmp_path, monkeypatch, limit, expected_directories
+):
     root = tmp_path / "generations"
-    store = history.FilesystemArtifactStore(root, max_generations=2)
-    ids = iter(["oldest", "middle", "newest"])
+    store = history.FilesystemArtifactStore(root, max_generations=limit)
+    ids = iter(["01", "02", "03"])
     monkeypatch.setattr(history, "_generate_id", lambda: next(ids))
 
     for index in range(3):
         workspace = store.create_generation_workspace()
-        _write_binary_file(Path(workspace.midi_path), b"midi")
-        store.finalize_generation(
-            workspace=workspace,
-            prompt=f"prompt {index}",
-            key="C",
-            scale="major",
-            model="model",
-            provider="OpenAI",
-            temperature=0.0,
+        _write_binary_file(Path(workspace.midi_path), workspace.id.encode())
+        metadata = store.finalize_generation(
+            workspace, **_generation_fields(prompt=f"prompt {index}")
         )
 
-    assert {path.name for path in root.iterdir()} == {"gen_middle", "gen_newest"}
-
-
-def test_filesystem_artifact_store_allows_unlimited_history(tmp_path, monkeypatch):
-    root = tmp_path / "generations"
-    store = history.FilesystemArtifactStore(root, max_generations=None)
-    ids = iter(["one", "two", "three"])
-    monkeypatch.setattr(history, "_generate_id", lambda: next(ids))
-
-    for index in range(3):
-        workspace = store.create_generation_workspace()
-        _write_binary_file(Path(workspace.midi_path), b"midi")
-        store.finalize_generation(
-            workspace=workspace,
-            prompt=f"prompt {index}",
-            key="C",
-            scale="major",
-            model="model",
-            provider="OpenAI",
-            temperature=0.0,
-        )
-
-    assert {path.name for path in root.iterdir()} == {"gen_one", "gen_two", "gen_three"}
+    assert store.max_generations == limit
+    assert {path.name for path in root.iterdir()} == expected_directories
+    assert Path(metadata.midi_path).read_bytes() == b"03"
 
 
 @pytest.mark.parametrize("max_generations", [0, -1])
@@ -985,43 +861,6 @@ def test_filesystem_artifact_store_rejects_non_positive_limit(
             tmp_path / "generations",
             max_generations=max_generations,
         )
-
-
-@pytest.mark.parametrize("max_generations", [None, 1])
-def test_filesystem_artifact_store_accepts_supported_limits(tmp_path, max_generations):
-    store = history.FilesystemArtifactStore(
-        tmp_path / "generations",
-        max_generations=max_generations,
-    )
-
-    assert store.max_generations == max_generations
-
-
-def test_filesystem_artifact_store_keeps_newest_generation_with_limit_one(
-    tmp_path, monkeypatch
-):
-    root = tmp_path / "generations"
-    store = history.FilesystemArtifactStore(root, max_generations=1)
-    ids = iter(["oldest", "newest"])
-    monkeypatch.setattr(history, "_generate_id", lambda: next(ids))
-
-    metadata = None
-    for index in range(2):
-        workspace = store.create_generation_workspace()
-        _write_binary_file(Path(workspace.midi_path), b"midi")
-        metadata = store.finalize_generation(
-            workspace=workspace,
-            prompt=f"prompt {index}",
-            key="C",
-            scale="major",
-            model="model",
-            provider="OpenAI",
-            temperature=0.0,
-        )
-
-    assert metadata is not None
-    assert {path.name for path in root.iterdir()} == {"gen_newest"}
-    assert Path(metadata.midi_path).exists()
 
 
 def test_history_count_and_clear_history_reflect_saved_generations(

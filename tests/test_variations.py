@@ -149,10 +149,9 @@ def test_wrong_count_requires_specific_diagnostic_and_rejects_items(sample_loop)
         )
 
 
-@pytest.mark.parametrize("status", ["queued", "validating", "valid", "partial"])
-def test_progress_event_rejects_removed_variation_statuses(status):
+def test_progress_event_rejects_unknown_variation_status():
     with pytest.raises((TypeError, ValueError)):
-        ProgressEvent(stage="variations", message="Working", status=status)
+        ProgressEvent(stage="variations", message="Working", status="unknown")
 
 
 @pytest.mark.parametrize("status", ["started", "persisting", "complete", "failed"])

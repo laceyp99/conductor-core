@@ -1,6 +1,5 @@
 """Offline Ollama reasoning capability and routing tests."""
 
-import inspect
 import json
 from types import SimpleNamespace
 from unittest.mock import Mock
@@ -11,7 +10,6 @@ pytest.importorskip("ollama")
 
 from conductor_core import routing
 from conductor_core.providers import ollama
-from conductor_core.providers._variations import VariationCollection
 
 
 @pytest.mark.parametrize("effort", ["extreme", "high"])
@@ -20,21 +18,6 @@ def test_ollama_rejects_unknown_reasoning_effort(effort):
 
     with pytest.raises(ValueError, match="Unsupported Ollama reasoning effort"):
         ollama._thinking_option(capabilities, True, effort)
-
-
-def _loop_payload():
-    bar = {
-        "num": 1,
-        "notes": [
-            {
-                "pitch": "C",
-                "octave": 4,
-                "velocity": 100,
-                "time": {"start_beat": 1, "duration": 1},
-            }
-        ],
-    }
-    return {f"Bar_{number}": {**bar, "num": number} for number in range(1, 5)}
 
 
 @pytest.mark.parametrize("generation", ["loop", "variations"])
@@ -48,10 +31,10 @@ def _loop_payload():
     ],
 )
 def test_direct_ollama_thinking_off_ignores_requested_effort(
-    monkeypatch, generation, effort, thinking_off, effort_options, expected
+    monkeypatch, generation, effort, thinking_off, effort_options, expected, sample_loop
 ):
     calls = []
-    payload = _loop_payload()
+    payload = sample_loop.model_dump()
     if generation == "variations":
         payload = {"variations": [payload]}
     completion = SimpleNamespace(message=SimpleNamespace(content=json.dumps(payload)))
@@ -81,12 +64,12 @@ def test_direct_ollama_thinking_off_ignores_requested_effort(
 
 
 @pytest.mark.parametrize("generation", ["loop", "variations"])
-@pytest.mark.parametrize("effort", ["high", "unsupported"])
+@pytest.mark.parametrize("effort", ["medium", "high", "unsupported"])
 def test_direct_ollama_thinking_enabled_validates_effort(
-    monkeypatch, generation, effort
+    monkeypatch, generation, effort, sample_loop
 ):
     calls = []
-    payload = _loop_payload()
+    payload = sample_loop.model_dump()
     if generation == "variations":
         payload = {"variations": [payload]}
     completion = SimpleNamespace(message=SimpleNamespace(content=json.dumps(payload)))
@@ -232,15 +215,21 @@ def test_ollama_status_discovers_effort_levels_from_raw_show(monkeypatch):
     ],
 )
 def test_ollama_generation_passes_supported_think_values(
-    monkeypatch, generation, model_capabilities, use_thinking, effort, expected
+    monkeypatch,
+    generation,
+    model_capabilities,
+    use_thinking,
+    effort,
+    expected,
+    sample_loop,
 ):
     calls = []
-    loop_json = json.dumps(_loop_payload())
+    loop_json = sample_loop.model_dump_json()
     completion = SimpleNamespace(
         message=SimpleNamespace(
             content=loop_json
             if generation == "loop"
-            else json.dumps({"variations": [_loop_payload()]}),
+            else json.dumps({"variations": [sample_loop.model_dump()]}),
             thinking="private reasoning",
         )
     )
@@ -302,13 +291,6 @@ def test_ollama_routing_rejects_invalid_effort(monkeypatch, generator):
         request()
 
 
-def test_ollama_status_contract():
-    assert list(inspect.signature(ollama.get_ollama_status).parameters) == [
-        "host_address",
-        "request_timeout",
-    ]
-
-
 def test_ollama_status_return_keys(monkeypatch):
     client = SimpleNamespace(
         close=Mock(),
@@ -321,54 +303,6 @@ def test_ollama_status_return_keys(monkeypatch):
     assert isinstance(status, ollama.OllamaStatus)
     assert status.models == ()
     assert isinstance(status.host, str)
-
-
-def test_ollama_effort_levels_are_forwarded_by_both_adapters(monkeypatch):
-    loop_calls = []
-    variations_calls = []
-    loop_content = json.dumps(_loop_payload())
-    variations_content = json.dumps({"variations": [_loop_payload()]})
-    loop_client = SimpleNamespace(
-        close=Mock(),
-        chat=lambda **kwargs: (
-            loop_calls.append(kwargs)
-            or SimpleNamespace(message=SimpleNamespace(content=loop_content))
-        ),
-    )
-    variation_client = SimpleNamespace(
-        close=Mock(),
-        chat=lambda **kwargs: (
-            variations_calls.append(kwargs)
-            or SimpleNamespace(message=SimpleNamespace(content=variations_content))
-        ),
-    )
-    clients = iter([loop_client, variation_client])
-    monkeypatch.setattr(
-        ollama, "initialize_ollama_client", lambda **kwargs: next(clients)
-    )
-    capability = {
-        "extended_thinking": True,
-        "effort_options": ["low", "medium", "high"],
-    }
-
-    ollama.loop_gen(
-        "prompt",
-        "model",
-        use_thinking=True,
-        effort="medium",
-        model_capabilities=capability,
-    )
-    ollama.variations_gen(
-        "prompt",
-        "model",
-        use_thinking=True,
-        effort="high",
-        model_capabilities=capability,
-    )
-
-    assert loop_calls[0]["think"] == "medium"
-    assert variations_calls[0]["think"] == "high"
-    assert len(VariationCollection.model_json_schema()) > 0
 
 
 class _RawThinking:
@@ -540,13 +474,15 @@ def test_model_status_rejects_other_tags_and_namespaces(
 
 
 @pytest.mark.parametrize("generator", ["generate_midi", "generate_variations"])
-def test_ollama_routing_accepts_untagged_installed_model(monkeypatch, generator):
+def test_ollama_routing_accepts_untagged_installed_model(
+    monkeypatch, generator, sample_loop
+):
     model_info = {"models": {"OpenAI": {}, "Google": {}, "Anthropic": {}}}
     monkeypatch.setattr(routing, "get_model_info", lambda: model_info)
     content = (
-        json.dumps(_loop_payload())
+        sample_loop.model_dump_json()
         if generator == "generate_midi"
-        else json.dumps({"variations": [_loop_payload()]})
+        else json.dumps({"variations": [sample_loop.model_dump()]})
     )
     chats = []
     client = _counting_client(["tiny:latest"], [])
@@ -562,22 +498,6 @@ def test_ollama_routing_accepts_untagged_installed_model(monkeypatch, generator)
         routing.generate_variations("tiny", "prompt", 1)
 
     assert chats[0]["model"] == "tiny"
-
-
-@pytest.mark.parametrize("generator", ["generate_midi", "generate_variations"])
-def test_ollama_routing_rejects_missing_model(monkeypatch, generator):
-    model_info = {"models": {"OpenAI": {}, "Google": {}, "Anthropic": {}}}
-    monkeypatch.setattr(routing, "get_model_info", lambda: model_info)
-    client = _counting_client(["tiny:latest"], [])
-    monkeypatch.setattr(ollama, "initialize_ollama_client", lambda **kwargs: client)
-
-    def request():
-        if generator == "generate_midi":
-            return routing.generate_midi("missing", "prompt")
-        return routing.generate_variations("missing", "prompt", 1)
-
-    with pytest.raises(ValueError, match="Invalid Model Selected"):
-        request()
 
 
 def test_model_status_reports_unavailable_server(monkeypatch):

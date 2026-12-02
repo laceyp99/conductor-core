@@ -48,8 +48,22 @@ def test_selected_model_status_forwards_host_and_timeout(monkeypatch):
     assert captured == {"host_address": "http://ollama.test", "timeout": 2.5}
 
 
-@pytest.mark.parametrize("generator", ["generate_midi", "generate_variations"])
-@pytest.mark.parametrize("operation", ["list", "show", "raw"])
+def _fail_discovery(monkeypatch, method, failure):
+    client = Mock()
+    client.list.return_value = SimpleNamespace(models=[SimpleNamespace(model="local")])
+    client.show.return_value = SimpleNamespace(capabilities=["completion", "thinking"])
+    getattr(client, method).side_effect = failure
+    monkeypatch.setattr(ollama, "initialize_ollama_client", lambda **kwargs: client)
+
+
+@pytest.mark.parametrize(
+    ("method", "operation"),
+    [
+        ("list", "model listing"),
+        ("show", "capability inspection"),
+        ("_request_raw", "thinking metadata inspection"),
+    ],
+)
 @pytest.mark.parametrize(
     ("failure", "error_type"),
     [
@@ -66,35 +80,12 @@ def test_selected_model_status_forwards_host_and_timeout(monkeypatch):
         (RuntimeError("bad request"), ProviderRequestError),
     ],
 )
-def test_status_and_both_routes_preserve_failures(
-    monkeypatch, generator, operation, failure, error_type
+def test_status_preserves_discovery_failure(
+    monkeypatch, method, operation, failure, error_type
 ):
-    def fail(*args, **kwargs):
-        raise failure
+    _fail_discovery(monkeypatch, method, failure)
 
-    client = SimpleNamespace(
-        close=Mock(),
-        list=fail
-        if operation == "list"
-        else lambda: SimpleNamespace(models=[SimpleNamespace(model="local")]),
-        show=fail
-        if operation == "show"
-        else lambda name: SimpleNamespace(capabilities=["completion", "thinking"]),
-        _request_raw=fail
-        if operation == "raw"
-        else lambda *a, **k: SimpleNamespace(json=dict),
-        chat=lambda **kwargs: pytest.fail(
-            "generation must not run after discovery failure"
-        ),
-    )
-    monkeypatch.setattr(ollama, "initialize_ollama_client", lambda **kwargs: client)
-    monkeypatch.setattr(
-        routing,
-        "get_model_info",
-        lambda: {"models": {"OpenAI": {}, "Google": {}, "Anthropic": {}}},
-    )
-
-    if operation == "list":
+    if method == "list":
         with pytest.raises(error_type) as raised:
             ollama.get_model_status("local", request_timeout=2)
         error = raised.value
@@ -105,20 +96,37 @@ def test_status_and_both_routes_preserve_failures(
         error = status.error
         assert isinstance(error, error_type)
     assert error.__cause__ is failure
-    expected_operation = {
-        "list": "model listing",
-        "show": "capability inspection",
-        "raw": "thinking metadata inspection",
-    }[operation]
-    assert expected_operation in error.operation
+    assert operation in error.operation
 
+
+@pytest.mark.parametrize("generator", ["generate_midi", "generate_variations"])
+@pytest.mark.parametrize(
+    ("method", "operation", "failure", "error_type"),
+    [
+        ("list", "model listing", ConnectionError("refused"), ProviderConnectionError),
+        (
+            "show",
+            "capability inspection",
+            httpx.ReadTimeout("slow"),
+            ProviderTimeoutError,
+        ),
+    ],
+)
+def test_routes_stop_after_discovery_failure(
+    monkeypatch, generator, method, operation, failure, error_type
+):
+    _fail_discovery(monkeypatch, method, failure)
+    generation = Mock()
+    monkeypatch.setattr(ollama, "loop_gen", generation)
+    monkeypatch.setattr(ollama, "variations_gen", generation)
     args = (
         ("local", "prompt") if generator == "generate_midi" else ("local", "prompt", 2)
     )
     with pytest.raises(error_type) as raised:
         getattr(routing, generator)(*args, request_timeout=2, use_thinking=True)
     assert raised.value.__cause__ is failure
-    assert expected_operation in raised.value.operation
+    assert operation in raised.value.operation
+    generation.assert_not_called()
 
 
 def test_broad_listing_failure_is_typed(monkeypatch):

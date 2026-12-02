@@ -82,8 +82,11 @@ def test_oversized_batch_is_rejected_before_provider_or_storage(
     assert all(event.variation_index is None for event in events)
 
 
-@pytest.mark.parametrize("clock_order", ["forward", "backward", "same"])
-@pytest.mark.parametrize("limit", [2, 3, None])
+@pytest.mark.parametrize(
+    ("limit", "clock_order"),
+    [(limit, order) for limit in (2, 3) for order in ("forward", "backward", "same")]
+    + [(None, "forward")],
+)
 def test_allowed_batch_survives_retention_of_older_generations(
     monkeypatch, tmp_path, sample_loop, limit, clock_order
 ):
@@ -214,27 +217,22 @@ def test_generate_variations_persists_ordered_children_and_one_manifest(
     )
 
 
-def test_request_prompt_override_precedes_config(monkeypatch, tmp_path, sample_loop):
-    captured = {}
-    monkeypatch.setattr(
-        engine_module.routing,
-        "generate_variations",
-        lambda **kwargs: (
-            captured.update(kwargs) or provider_result((sample_loop, sample_loop))
-        ),
-    )
-    engine = LoopGenerationEngine(
-        EngineConfig.from_defaults(
-            artifact_root=tmp_path / "generations", prompt_override="config prompt"
-        )
-    )
-    result = engine.generate_variations(request(prompt_override="request prompt"))
-    assert captured["system_prompt"] == "request prompt"
-    assert result.metadata.prompt_version == "override"
-
-
-def test_packaged_prompt_and_version_are_used_without_override(
-    monkeypatch, tmp_path, sample_loop
+@pytest.mark.parametrize(
+    ("config_override", "request_override", "expected_prompt", "expected_version"),
+    [
+        ("config prompt", "request prompt", "request prompt", "override"),
+        (None, None, "packaged", "variation_gen_v1"),
+    ],
+    ids=["request-overrides-config", "packaged-default"],
+)
+def test_variation_prompt_selection_and_recorded_version(
+    monkeypatch,
+    tmp_path,
+    sample_loop,
+    config_override,
+    request_override,
+    expected_prompt,
+    expected_version,
 ):
     captured = {}
     monkeypatch.setattr(engine_module.music, "get_variation_prompt", lambda: "packaged")
@@ -246,11 +244,13 @@ def test_packaged_prompt_and_version_are_used_without_override(
         ),
     )
     engine = LoopGenerationEngine(
-        EngineConfig.from_defaults(artifact_root=tmp_path / "generations")
+        EngineConfig.from_defaults(
+            artifact_root=tmp_path / "generations", prompt_override=config_override
+        )
     )
-    result = engine.generate_variations(request())
-    assert captured["system_prompt"] == "packaged"
-    assert result.metadata.prompt_version == "variation_gen_v1"
+    result = engine.generate_variations(request(prompt_override=request_override))
+    assert captured["system_prompt"] == expected_prompt
+    assert result.metadata.prompt_version == expected_version
 
 
 def test_wrong_count_returns_failure_without_artifacts_or_manifest(
