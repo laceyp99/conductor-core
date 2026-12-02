@@ -7,6 +7,7 @@ from pathlib import Path
 from threading import Barrier, current_thread
 
 import pytest
+from history_generations import finalize_generation
 
 from conductor_core import storage as history
 
@@ -48,6 +49,7 @@ def _write_generation_metadata(
     temperature: float = 0.0,
     cost: float | None = None,
     soundfont: str | None = None,
+    omit_fields: set[str] | None = None,
 ):
     gen_dir = base_dir / f"gen_{gen_id}"
     gen_dir.mkdir(parents=True, exist_ok=True)
@@ -69,7 +71,7 @@ def _write_generation_metadata(
     (gen_dir / "loop.mid").write_bytes(b"midi")
     (gen_dir / "loop.mp3").write_bytes(b"audio")
     (gen_dir / "metadata.json").write_text(
-        metadata.model_dump_json(indent=2), encoding="utf-8"
+        metadata.model_dump_json(indent=2, exclude=omit_fields), encoding="utf-8"
     )
     return gen_dir
 
@@ -131,33 +133,36 @@ def test_create_generation_workspace_retries_child_collision(tmp_path, monkeypat
     assert marker.read_text(encoding="utf-8") == "existing generation"
 
 
-def test_create_generation_workspace_rejects_file_at_root(tmp_path):
-    root = tmp_path / "generations"
-    root.write_text("not a directory", encoding="utf-8")
-
-    with pytest.raises(FileExistsError):
-        history.FilesystemArtifactStore(root).create_generation_workspace()
-
-    assert root.read_text(encoding="utf-8") == "not a directory"
-
-
-def test_create_generation_workspace_propagates_root_permission_error(
-    tmp_path, monkeypatch
+@pytest.mark.parametrize(
+    ("expected_error", "message"),
+    [
+        pytest.param(FileExistsError, None, id="file-at-root"),
+        pytest.param(PermissionError, "root creation denied", id="permission-denied"),
+    ],
+)
+def test_create_generation_workspace_propagates_root_errors(
+    tmp_path, monkeypatch, expected_error, message
 ):
     root = tmp_path / "generations"
-    real_makedirs = os.makedirs
+    if expected_error is FileExistsError:
+        root.write_text("not a directory", encoding="utf-8")
+    else:
+        real_makedirs = os.makedirs
 
-    def denied_makedirs(name, mode=0o777, exist_ok=False):
-        if Path(name) == root:
-            raise PermissionError("root creation denied")
-        return real_makedirs(name, mode=mode, exist_ok=exist_ok)
+        def denied_makedirs(name, mode=0o777, exist_ok=False):
+            if Path(name) == root:
+                raise PermissionError("root creation denied")
+            return real_makedirs(name, mode=mode, exist_ok=exist_ok)
 
-    monkeypatch.setattr(history.os, "makedirs", denied_makedirs)
+        monkeypatch.setattr(history.os, "makedirs", denied_makedirs)
 
-    with pytest.raises(PermissionError, match="root creation denied"):
+    with pytest.raises(expected_error, match=message):
         history.FilesystemArtifactStore(root).create_generation_workspace()
 
-    assert not root.exists()
+    if expected_error is FileExistsError:
+        assert root.read_text(encoding="utf-8") == "not a directory"
+    else:
+        assert not root.exists()
 
 
 def test_generation_metadata_distinguishes_unrecorded_and_explicit_reasoning_settings():
@@ -457,7 +462,7 @@ def test_store_rejects_workspace_with_mixed_canonical_paths(tmp_path, monkeypatc
     assert victim.exists()
 
 
-def test_load_history_sorts_newest_first_and_accepts_missing_legacy_soundfont(
+def test_load_history_sorts_newest_first_and_accepts_missing_legacy_fields(
     isolated_history_dir,
 ):
     now = datetime.now(UTC)
@@ -465,7 +470,7 @@ def test_load_history_sorts_newest_first_and_accepts_missing_legacy_soundfont(
         isolated_history_dir,
         gen_id="older",
         timestamp=now - timedelta(days=1),
-        soundfont=None,
+        omit_fields={"use_thinking", "effort"},
     )
     _write_generation_metadata(
         isolated_history_dir,
@@ -479,27 +484,8 @@ def test_load_history_sorts_newest_first_and_accepts_missing_legacy_soundfont(
     assert [entry.id for entry in loaded] == ["newer", "older"]
     assert loaded[0].soundfont == "FM-Piano1-20190916.sf2"
     assert loaded[1].soundfont is None
-
-
-def test_load_history_allows_legacy_entries_without_reasoning_settings(
-    isolated_history_dir,
-):
-    gen_dir = _write_generation_metadata(
-        isolated_history_dir,
-        gen_id="legacy",
-        timestamp=datetime.now(UTC),
-    )
-    metadata_path = gen_dir / "metadata.json"
-    metadata_json = json.loads(metadata_path.read_text(encoding="utf-8"))
-    metadata_json.pop("use_thinking")
-    metadata_json.pop("effort")
-    metadata_path.write_text(json.dumps(metadata_json), encoding="utf-8")
-
-    loaded = history.load_history()
-
-    assert len(loaded) == 1
-    assert loaded[0].use_thinking is None
-    assert loaded[0].effort is None
+    assert loaded[1].use_thinking is None
+    assert loaded[1].effort is None
 
 
 def test_load_history_skips_missing_and_malformed_metadata(isolated_history_dir):
@@ -764,7 +750,7 @@ def test_store_rejects_generation_symlink_that_escapes_root(tmp_path):
     assert (victim / "keep.txt").read_text(encoding="utf-8") == "keep"
 
 
-def test_default_store_keeps_every_generation(tmp_path):
+def test_default_store_keeps_every_generation(tmp_path, monkeypatch):
     root = tmp_path / "generations"
     now = datetime.now(UTC)
     for index in range(25):
@@ -772,10 +758,7 @@ def test_default_store_keeps_every_generation(tmp_path):
             root, gen_id=f"old_{index:02}", timestamp=now - timedelta(days=index + 1)
         )
     store = history.FilesystemArtifactStore(root)
-    workspace = store.create_generation_workspace()
-    Path(workspace.midi_path).write_bytes(b"midi")
-
-    store.finalize_generation(workspace, **_generation_fields())
+    finalize_generation(store, "new", monkeypatch)
 
     assert len(store.load_history()) == 26
 
@@ -800,16 +783,10 @@ def test_enforce_limit_counts_generation_missing_midi(
 def test_enforce_limit_does_not_delete_active_workspace(tmp_path, monkeypatch):
     root = tmp_path / "generations"
     store = history.FilesystemArtifactStore(root, max_generations=1)
-    ids = iter(["active", "completed"])
-    monkeypatch.setattr(history, "_generate_id", lambda: next(ids))
+    monkeypatch.setattr(history, "_generate_id", lambda: "active")
     active_workspace = store.create_generation_workspace()
     _write_binary_file(Path(active_workspace.midi_path), b"active-midi")
-    completed_workspace = store.create_generation_workspace()
-    _write_binary_file(Path(completed_workspace.midi_path), b"completed-midi")
-
-    store.finalize_generation(
-        completed_workspace, **_generation_fields(prompt="completed prompt")
-    )
+    finalize_generation(store, "completed", monkeypatch, midi=b"completed-midi")
 
     assert Path(active_workspace.midi_path).read_bytes() == b"active-midi"
     assert {path.name for path in root.iterdir()} == {"gen_active", "gen_completed"}
@@ -835,15 +812,8 @@ def test_filesystem_artifact_store_retains_expected_generations(
 ):
     root = tmp_path / "generations"
     store = history.FilesystemArtifactStore(root, max_generations=limit)
-    ids = iter(["01", "02", "03"])
-    monkeypatch.setattr(history, "_generate_id", lambda: next(ids))
-
-    for index in range(3):
-        workspace = store.create_generation_workspace()
-        _write_binary_file(Path(workspace.midi_path), workspace.id.encode())
-        metadata = store.finalize_generation(
-            workspace, **_generation_fields(prompt=f"prompt {index}")
-        )
+    for gen_id in ("01", "02", "03"):
+        metadata = finalize_generation(store, gen_id, monkeypatch, midi=gen_id.encode())
 
     assert store.max_generations == limit
     assert {path.name for path in root.iterdir()} == expected_directories
