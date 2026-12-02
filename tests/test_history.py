@@ -462,15 +462,19 @@ def test_store_rejects_workspace_with_mixed_canonical_paths(tmp_path, monkeypatc
     assert victim.exists()
 
 
+@pytest.mark.parametrize(
+    "soundfont_fields", [set(), {"soundfont"}], ids=["null", "omitted"]
+)
 def test_load_history_sorts_newest_first_and_accepts_missing_legacy_fields(
     isolated_history_dir,
+    soundfont_fields,
 ):
     now = datetime.now(UTC)
     _write_generation_metadata(
         isolated_history_dir,
         gen_id="older",
         timestamp=now - timedelta(days=1),
-        omit_fields={"use_thinking", "effort"},
+        omit_fields={"use_thinking", "effort"} | soundfont_fields,
     )
     _write_generation_metadata(
         isolated_history_dir,
