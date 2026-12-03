@@ -6,23 +6,9 @@ from pathlib import Path
 from threading import Barrier
 
 import pytest
+from history_generations import finalize_generation
 
 from conductor_core import list_variation_history, storage
-
-
-def _finalize(store: storage.FilesystemArtifactStore, gen_id: str, monkeypatch):
-    monkeypatch.setattr(storage, "_generate_id", lambda: gen_id)
-    workspace = store.create_generation_workspace()
-    Path(workspace.midi_path).write_bytes(b"midi")
-    return store.finalize_generation(
-        workspace=workspace,
-        prompt=f"prompt {gen_id}",
-        key="C",
-        scale="major",
-        model="model",
-        provider="provider",
-        temperature=0.2,
-    )
 
 
 def _metadata(batch_id="batch-one"):
@@ -58,8 +44,8 @@ def test_save_manifest_is_versioned_atomic_and_contains_only_batch_index(
 ):
     generation_root = tmp_path / "core" / "generations"
     store = storage.FilesystemArtifactStore(generation_root, max_generations=None)
-    first = _finalize(store, "one", monkeypatch)
-    second = _finalize(store, "two", monkeypatch)
+    first = finalize_generation(store, "one", monkeypatch)
+    second = finalize_generation(store, "two", monkeypatch)
 
     record = store.save_variation_history(_metadata(), [first.id, second.id])
 
@@ -91,7 +77,7 @@ def test_save_rejects_existing_batch_without_changing_history(
 ):
     store = storage.FilesystemArtifactStore(tmp_path, max_generations=None)
     for gen_id in ("one", "two", "three", "four"):
-        _finalize(store, gen_id, monkeypatch)
+        finalize_generation(store, gen_id, monkeypatch)
     original = store.save_variation_history(_metadata(), ["one", "two"])
     manifest_path = tmp_path / "variations" / "batch_batch-one.json"
     original_bytes = manifest_path.read_bytes()
@@ -214,7 +200,7 @@ def test_manifest_accepts_an_arbitrary_external_hard_link(tmp_path):
 )
 def test_generation_artifacts_still_reject_hard_links(tmp_path, monkeypatch, filename):
     store = storage.FilesystemArtifactStore(tmp_path / "generations")
-    generation = _finalize(store, "one", monkeypatch)
+    generation = finalize_generation(store, "one", monkeypatch)
     artifact_path = tmp_path / "generations" / "gen_one" / filename
     if not artifact_path.exists():
         artifact_path.write_bytes(b"artifact")
@@ -234,8 +220,8 @@ def test_variation_history_returns_legacy_generation_in_utc_without_rewriting(
 ):
     root = tmp_path / "generations"
     store = storage.FilesystemArtifactStore(root, max_generations=None)
-    first = _finalize(store, "one", monkeypatch)
-    second = _finalize(store, "two", monkeypatch)
+    first = finalize_generation(store, "one", monkeypatch)
+    second = finalize_generation(store, "two", monkeypatch)
     # Deliberately naive: older Core versions wrote local time without an offset.
     legacy_time = datetime(2026, 1, 1, 12)  # noqa: DTZ001
     metadata_path = root / "gen_one" / "metadata.json"
@@ -260,8 +246,8 @@ def test_loading_preserves_order_and_explicitly_reports_deleted_generations(
     store = storage.FilesystemArtifactStore(
         tmp_path / "generations", max_generations=None
     )
-    first = _finalize(store, "one", monkeypatch)
-    second = _finalize(store, "two", monkeypatch)
+    first = finalize_generation(store, "one", monkeypatch)
+    second = finalize_generation(store, "two", monkeypatch)
     store.save_variation_history(_metadata(), [first.id, second.id])
 
     assert store.delete_generation(first.id) is True
@@ -282,13 +268,13 @@ def test_loading_preserves_order_and_explicitly_reports_deleted_generations(
 
 def test_generation_retention_does_not_mutate_manifest(tmp_path, monkeypatch):
     store = storage.FilesystemArtifactStore(tmp_path / "generations", max_generations=2)
-    first = _finalize(store, "one", monkeypatch)
-    second = _finalize(store, "two", monkeypatch)
+    first = finalize_generation(store, "one", monkeypatch)
+    second = finalize_generation(store, "two", monkeypatch)
     store.save_variation_history(_metadata(), [first.id, second.id])
     manifest_path = tmp_path / "generations" / "variations" / "batch_batch-one.json"
     original = manifest_path.read_bytes()
 
-    _finalize(store, "three", monkeypatch)
+    finalize_generation(store, "three", monkeypatch)
 
     assert manifest_path.read_bytes() == original
     record = store.get_variation_history("batch-one").record
@@ -301,7 +287,9 @@ def test_manifest_lifecycle_never_deletes_generation_artifacts(tmp_path, monkeyp
     store = storage.FilesystemArtifactStore(
         tmp_path / "generations", max_generations=None
     )
-    generations = [_finalize(store, value, monkeypatch) for value in ("one", "two")]
+    generations = [
+        finalize_generation(store, value, monkeypatch) for value in ("one", "two")
+    ]
     store.save_variation_history(_metadata("older"), [item.id for item in generations])
     store.save_variation_history(_metadata("newer"), [item.id for item in generations])
     older_path = tmp_path / "generations" / "variations" / "batch_older.json"
@@ -330,8 +318,8 @@ def test_save_preserves_missing_ids_and_rejects_duplicate_wrong_count_and_unsafe
     store = storage.FilesystemArtifactStore(
         tmp_path / "generations", max_generations=None
     )
-    first = _finalize(store, "one", monkeypatch)
-    second = _finalize(store, "two", monkeypatch)
+    first = finalize_generation(store, "one", monkeypatch)
+    second = finalize_generation(store, "two", monkeypatch)
 
     record = store.save_variation_history(_metadata(), [first.id, "missing"])
     assert record.manifest.generation_ids == (first.id, "missing")
@@ -382,7 +370,7 @@ def test_module_level_variation_helpers_use_default_artifact_root(
 ):
     monkeypatch.setenv("CONDUCTOR_CORE_DATA_DIR", str(tmp_path))
     generated = [
-        _finalize(storage.FilesystemArtifactStore(), value, monkeypatch)
+        finalize_generation(storage.FilesystemArtifactStore(), value, monkeypatch)
         for value in ("one", "two")
     ]
 
@@ -400,7 +388,7 @@ def test_neighboring_stores_isolate_batches_and_generation_references(
     first = storage.FilesystemArtifactStore(tmp_path / "a", max_generations=None)
     second = storage.FilesystemArtifactStore(tmp_path / "b", max_generations=None)
     first_generations = [
-        _finalize(first, value, monkeypatch) for value in ("one", "two")
+        finalize_generation(first, value, monkeypatch) for value in ("one", "two")
     ]
     original = first.save_variation_history(_metadata(), ["one", "two"])
     first_path = tmp_path / "a" / "variations" / "batch_batch-one.json"
@@ -415,7 +403,7 @@ def test_neighboring_stores_isolate_batches_and_generation_references(
     assert first.get_variation_history("batch-one").record == original
 
     second_generations = [
-        _finalize(second, value, monkeypatch) for value in ("one", "two")
+        finalize_generation(second, value, monkeypatch) for value in ("one", "two")
     ]
     second.save_variation_history(
         {**_metadata(), "messages": [{"role": "user", "content": "second store"}]},
@@ -505,8 +493,8 @@ def test_listing_keeps_valid_neighbors_and_reports_invalid_references(
     store = storage.FilesystemArtifactStore(
         tmp_path / "generations", max_generations=None
     )
-    first = _finalize(store, "invalid", monkeypatch)
-    second = _finalize(store, "missing", monkeypatch)
+    first = finalize_generation(store, "invalid", monkeypatch)
+    second = finalize_generation(store, "missing", monkeypatch)
     store.save_variation_history(_metadata("good"), [first.id, second.id])
     metadata_path = tmp_path / "generations" / "gen_invalid" / "metadata.json"
     metadata_path.write_text("{}", encoding="utf-8")

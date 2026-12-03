@@ -376,105 +376,74 @@ def test_midi_to_loop_rejects_independent_format_2_patterns(tmp_path):
         midi_to_loop(path)
 
 
-@pytest.mark.parametrize("note_off_type", ["note_off", "note_on"])
-def test_midi_to_loop_ignores_other_channel_note_off(tmp_path, note_off_type):
-    path = _write_midi(
-        tmp_path / f"cross-channel-{note_off_type}.mid",
-        [
-            Message("note_on", channel=0, note=60, velocity=96, time=0),
-            Message(note_off_type, channel=1, note=60, velocity=0, time=120),
-            Message("note_off", channel=0, note=60, velocity=0, time=360),
-        ],
-    )
+def _on(delta, velocity=96, channel=0):
+    return Message("note_on", note=60, time=delta, velocity=velocity, channel=channel)
 
+
+def _off(delta, channel=0):
+    return Message("note_off", note=60, time=delta, velocity=0, channel=channel)
+
+
+def _two_channels(first_off):
+    starts = [_on(0, 80), _on(0, 100, channel=1)]
+    return [*starts, _off(120, first_off), _off(360, 1 - first_off)]
+
+
+def _case(name, tracks, notes, ppq=480, *, ordered=False):
+    return pytest.param(ppq, tracks, notes, ordered, id=name)
+
+
+# Expected notes use (bar, start sixteenth, duration in sixteenths, velocity).
+@pytest.mark.parametrize(
+    ("ticks_per_beat", "tracks", "expected_notes", "ordered"),
+    [
+        _case("clip-at-four-bars", [[_on(7560), _off(480)]], [(4, 16, 1, 96)]),
+        *[
+            _case(
+                f"ignore-other-channel-{release.type}",
+                [[_on(0), release, _off(360)]],
+                [(1, 1, 4, 96)],
+            )
+            for release in (_off(120, channel=1), _on(120, velocity=0, channel=1))
+        ],
+        _case(
+            "channel-0-off-first", [_two_channels(0)], [(1, 1, 1, 80), (1, 1, 4, 100)]
+        ),
+        _case(
+            "channel-1-off-first", [_two_channels(1)], [(1, 1, 4, 80), (1, 1, 1, 100)]
+        ),
+        _case(
+            "pair-same-channel-overlaps-in-order",
+            [[_on(0, 80), _on(120, 100), _off(120), _off(240)]],
+            [(1, 1, 2, 80), (1, 2, 3, 100)],
+            ordered=True,
+        ),
+        _case(
+            "pair-same-pitch-across-tracks-by-channel",
+            [[_on(0, 80), _off(480)], [_on(120, 100, channel=1), _off(240, channel=1)]],
+            [(1, 1, 4, 80), (1, 2, 2, 100)],
+        ),
+        *[
+            _case(f"low-ppq-{ppq}", [[_on(4 * ppq), _off(ppq)]], [(2, 1, 4, 96)], ppq)
+            for ppq in (1, 2, 3, 5)
+        ],
+    ],
+)
+def test_midi_to_loop_note_timing(
+    tmp_path, ticks_per_beat, tracks, expected_notes, ordered
+):
+    path = _write_midi(tmp_path / "notes.mid", *tracks, ticks_per_beat=ticks_per_beat)
     loop = midi_to_loop(str(path))
-
-    assert len(loop.Bar_1.notes) == 1
-    assert loop.Bar_1.notes[0].time.duration == 4
-
-
-@pytest.mark.parametrize("first_channel", [0, 1])
-def test_midi_to_loop_pairs_same_pitch_note_offs_by_channel(tmp_path, first_channel):
-    velocities = {0: 80, 1: 100}
-    second_channel = 1 - first_channel
-    path = _write_midi(
-        tmp_path / f"channel-order-{first_channel}.mid",
-        [
-            Message("note_on", channel=0, note=60, velocity=velocities[0], time=0),
-            Message("note_on", channel=1, note=60, velocity=velocities[1], time=0),
-            Message("note_off", channel=first_channel, note=60, velocity=0, time=120),
-            Message("note_off", channel=second_channel, note=60, velocity=0, time=360),
-        ],
-    )
-
-    loop = midi_to_loop(str(path))
-
-    durations_by_velocity = {
-        note.velocity: note.time.duration for note in loop.Bar_1.notes
-    }
-    assert durations_by_velocity == {
-        velocities[first_channel]: 1,
-        velocities[second_channel]: 4,
-    }
-
-
-def test_midi_to_loop_pairs_overlapping_same_channel_notes_in_order(tmp_path):
-    path = _write_midi(
-        tmp_path / "same-channel-overlap.mid",
-        [
-            Message("note_on", channel=0, note=60, velocity=80, time=0),
-            Message("note_on", channel=0, note=60, velocity=100, time=120),
-            Message("note_off", channel=0, note=60, velocity=0, time=120),
-            Message("note_off", channel=0, note=60, velocity=0, time=240),
-        ],
-    )
-
-    loop = midi_to_loop(str(path))
-
-    assert [
-        (note.velocity, note.time.start_beat, note.time.duration)
-        for note in loop.Bar_1.notes
-    ] == [(80, 1, 2), (100, 2, 3)]
-
-
-def test_midi_to_loop_pairs_same_pitch_across_tracks_by_channel(tmp_path):
-    path = _write_midi(
-        tmp_path / "cross-track-channels.mid",
-        [
-            Message("note_on", channel=0, note=60, velocity=80, time=0),
-            Message("note_off", channel=0, note=60, velocity=0, time=480),
-        ],
-        [
-            Message("note_on", channel=1, note=60, velocity=100, time=120),
-            Message("note_off", channel=1, note=60, velocity=0, time=240),
-        ],
-    )
-
-    loop = midi_to_loop(str(path))
-
-    durations_by_velocity = {
-        note.velocity: note.time.duration for note in loop.Bar_1.notes
-    }
-    assert durations_by_velocity == {80: 4, 100: 2}
-
-
-@pytest.mark.parametrize("ticks_per_beat", [1, 2, 3, 5])
-def test_midi_to_loop_quantizes_low_ppq_timing_to_sixteenths(tmp_path, ticks_per_beat):
-    path = _write_midi(
-        tmp_path / f"ppq-{ticks_per_beat}.mid",
-        [
-            Message("note_on", note=60, velocity=96, time=4 * ticks_per_beat),
-            Message("note_off", note=60, velocity=0, time=ticks_per_beat),
-        ],
-        ticks_per_beat=ticks_per_beat,
-    )
-
-    loop = midi_to_loop(str(path))
-
-    assert loop.Bar_1.notes == []
-    assert len(loop.Bar_2.notes) == 1
-    assert loop.Bar_2.notes[0].time.start_beat == 1
-    assert loop.Bar_2.notes[0].time.duration == 4
+    bars = (loop.Bar_1, loop.Bar_2, loop.Bar_3, loop.Bar_4)
+    notes = [
+        (bar_number, note.time.start_beat, note.time.duration, note.velocity)
+        for bar_number, bar in enumerate(bars, 1)
+        for note in bar.notes
+    ]
+    if ordered:
+        assert notes == expected_notes
+    else:
+        assert sorted(notes) == sorted(expected_notes)
 
 
 @pytest.mark.parametrize("ticks_per_beat", [0, -24])
@@ -531,18 +500,3 @@ def test_midi_sustain_round_trips_across_bars(tmp_path, ticks, expected_sixteent
         ("note_on", 60, 0),
         ("note_off", 60, ticks),
     ]
-
-
-def test_midi_to_loop_clips_note_at_exact_four_bar_boundary(tmp_path):
-    path = _write_midi(
-        tmp_path / "boundary.mid",
-        [
-            Message("note_on", note=60, velocity=96, time=7560),
-            Message("note_off", note=60, velocity=0, time=480),
-        ],
-    )
-
-    loop = midi_to_loop(str(path))
-
-    assert loop.Bar_4.notes[0].time.start_beat == 16
-    assert loop.Bar_4.notes[0].time.duration == 1
