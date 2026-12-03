@@ -133,36 +133,33 @@ def test_create_generation_workspace_retries_child_collision(tmp_path, monkeypat
     assert marker.read_text(encoding="utf-8") == "existing generation"
 
 
-@pytest.mark.parametrize(
-    ("expected_error", "message"),
-    [
-        pytest.param(FileExistsError, None, id="file-at-root"),
-        pytest.param(PermissionError, "root creation denied", id="permission-denied"),
-    ],
-)
-def test_create_generation_workspace_propagates_root_errors(
-    tmp_path, monkeypatch, expected_error, message
-):
+def test_create_generation_workspace_rejects_file_at_root(tmp_path):
     root = tmp_path / "generations"
-    if expected_error is FileExistsError:
-        root.write_text("not a directory", encoding="utf-8")
-    else:
-        real_makedirs = os.makedirs
+    root.write_text("not a directory", encoding="utf-8")
 
-        def denied_makedirs(name, mode=0o777, exist_ok=False):
-            if Path(name) == root:
-                raise PermissionError("root creation denied")
-            return real_makedirs(name, mode=mode, exist_ok=exist_ok)
-
-        monkeypatch.setattr(history.os, "makedirs", denied_makedirs)
-
-    with pytest.raises(expected_error, match=message):
+    with pytest.raises(FileExistsError):
         history.FilesystemArtifactStore(root).create_generation_workspace()
 
-    if expected_error is FileExistsError:
-        assert root.read_text(encoding="utf-8") == "not a directory"
-    else:
-        assert not root.exists()
+    assert root.read_text(encoding="utf-8") == "not a directory"
+
+
+def test_create_generation_workspace_propagates_root_permission_error(
+    tmp_path, monkeypatch
+):
+    root = tmp_path / "generations"
+    real_makedirs = os.makedirs
+
+    def denied_makedirs(name, mode=0o777, exist_ok=False):
+        if Path(name) == root:
+            raise PermissionError("root creation denied")
+        return real_makedirs(name, mode=mode, exist_ok=exist_ok)
+
+    monkeypatch.setattr(history.os, "makedirs", denied_makedirs)
+
+    with pytest.raises(PermissionError, match="root creation denied"):
+        history.FilesystemArtifactStore(root).create_generation_workspace()
+
+    assert not root.exists()
 
 
 def test_generation_metadata_distinguishes_unrecorded_and_explicit_reasoning_settings():

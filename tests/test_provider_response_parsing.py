@@ -289,28 +289,26 @@ def _usage(input_tokens, output_tokens, cache_creation, cache_read, ttl=None):
             0,
             id="negative-usage",
         ),
-        pytest.param("not-a-model", _usage(1, 1, 0, 0), None, id="unknown-model"),
-        pytest.param(
-            "test-model", _usage(1000, 200, 300, 400), 6000, id="missing-cache-rates"
-        ),
     ],
 )
-def test_claude_calc_price(model, usage, expected_microdollars, monkeypatch):
-    if model == "test-model":
-        cost = {"input": 3.00, "output": 15.00}
-        monkeypatch.setattr(
-            claude_api.utils,
-            "get_model_info",
-            lambda: {"models": {"Anthropic": {model: {"cost": cost}}}},
-        )
-
+def test_claude_calc_price(model, usage, expected_microdollars):
     price = claude_api.calc_price(model, usage)
-    if expected_microdollars is None:
-        assert price is None
-    elif expected_microdollars == 0:
-        assert price == 0
-    else:
-        assert price == pytest.approx(expected_microdollars / 1_000_000)
+    assert price == pytest.approx(expected_microdollars / 1_000_000, rel=1e-6, abs=0)
+
+
+def test_claude_calc_price_returns_none_for_unknown_model():
+    assert claude_api.calc_price("not-a-model", _usage(1, 1, 0, 0)) is None
+
+
+def test_claude_calc_price_tolerates_missing_cache_rates(monkeypatch):
+    cost = {"input": 3.00, "output": 15.00}
+    monkeypatch.setattr(
+        claude_api.utils,
+        "get_model_info",
+        lambda: {"models": {"Anthropic": {"test-model": {"cost": cost}}}},
+    )
+    price = claude_api.calc_price("test-model", _usage(1000, 200, 300, 400))
+    assert price == pytest.approx((1000 * 3 + 200 * 15) / 1_000_000)
 
 
 def test_claude_streaming_usage_preserves_cache_creation_ttl_breakdown():
