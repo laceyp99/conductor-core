@@ -621,13 +621,17 @@ def test_gemini_disabled_thinking_uses_lowest_effort(monkeypatch):
 
 @pytest.mark.parametrize(
     ("use_thinking", "expected_budget"),
-    [(False, 128), (True, 32768)],
+    [(False, 0), (True, -1)],
 )
 def test_gemini_budget_thinking_uses_metadata_bounds(
     monkeypatch, use_thinking, expected_budget
 ):
     request = capture_thinking_request(
-        "Google", "gemini-2.5-pro", "loop", monkeypatch, use_thinking=use_thinking
+        "Google",
+        "gemini-2.5-flash-lite",
+        "loop",
+        monkeypatch,
+        use_thinking=use_thinking,
     )
     assert request["config"]["thinking_config"].thinking_budget == expected_budget
 

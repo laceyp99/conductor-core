@@ -4,24 +4,26 @@ import pytest
 
 from conductor_core.providers import google as gemini_api
 
-FLASH = "gemini-2.5-flash"
-PRO = "gemini-2.5-pro"
+FLASH = "gemini-3.8-flash"
+FLASH_LITE = "gemini-3.5-flash-lite"
 MISSING = (None, None, None, None)
 
 
 @pytest.mark.parametrize(
     ("model", "counts", "expected_microdollars"),
     [
-        pytest.param(PRO, (1000, 200, None, 400), 2800, id="reported-cache-reads"),
+        pytest.param(FLASH, (1000, 200, None, 400), 1230, id="reported-cache-reads"),
         pytest.param(
             "gemini-3.1-pro-preview",
             (250_000, 100, None, 0),
             501_200,
             id="above-legacy-threshold",
         ),
-        pytest.param(FLASH, (1000, 200, 300, 400), 1442, id="flash-thought-tokens"),
         pytest.param(
-            "gemini-4-argon", (1000, 200, 300, 400), 6240, id="argon-thought-tokens"
+            FLASH_LITE, (1000, 200, 300, 400), 1442, id="flash-lite-thought-tokens"
+        ),
+        pytest.param(
+            "gemini-4-argon", (1000, 200, 300, 400), 12480, id="argon-thought-tokens"
         ),
         pytest.param(
             "gemini-4-hydrogen",
@@ -29,9 +31,9 @@ MISSING = (None, None, None, None)
             4680,
             id="hydrogen-thought-tokens",
         ),
-        pytest.param(FLASH, (1000, 200, None, 400), 692, id="null-thought-count"),
-        pytest.param(FLASH, (1000, 200, 0, 400), 692, id="zero-thought-count"),
-        pytest.param(PRO, (100, 0, None, 150), 12.5, id="excess-cache-reads"),
+        pytest.param(FLASH_LITE, (1000, 200, None, 400), 692, id="null-thought-count"),
+        pytest.param(FLASH_LITE, (1000, 200, 0, 400), 692, id="zero-thought-count"),
+        pytest.param(FLASH, (100, 0, None, 150), 7.5, id="excess-cache-reads"),
         pytest.param(
             "gemini-2.5-flash-lite",
             (1000, 200, None, None),
@@ -39,7 +41,7 @@ MISSING = (None, None, None, None)
             id="without-cache-pricing",
         ),
         pytest.param(FLASH, MISSING, 0, id="flash-missing-counts"),
-        pytest.param(PRO, MISSING, 0, id="pro-missing-counts"),
+        pytest.param(FLASH_LITE, MISSING, 0, id="flash-lite-missing-counts"),
     ],
 )
 def test_calc_cost(model, counts, expected_microdollars):

@@ -134,10 +134,10 @@
                 "effort_options": ["none", "low", "medium", "high", "xhigh", "max"],
                 "max_tokens": 128000,
                 "cost": {
-                    "input": 4.00,
-                    "cached input": 0.40,
-                    "cache write": 5.00,
-                    "output": 20.00
+                    "input": 5.00,
+                    "cached input": 0.50,
+                    "cache write": 6.25,
+                    "output": 30.00
                 },
                 "rate_limits": {
                     "RPM": 500,
@@ -508,18 +508,19 @@
                     "RPD": null
                 }
             },
-            "claude-haiku-5-5":{
+            "claude-opus-5-5":{
                 "extended_thinking": true,
-                "thinking_off": "disabled",
+                "thinking_off": "lowest_effort",
                 "temperature_supported": false,
+                "always_on_adaptive_thinking": true,
                 "effort_options": ["low", "medium", "high", "xhigh", "max"],
                 "max_tokens": 128000,
                 "cost": {
-                    "input": 0.10,
-                    "5m cache input": 0.125,
-                    "1h cache input": 0.20,
-                    "cache hits/refreshes": 0.01,
-                    "output": 0.50
+                    "input": 4.00,
+                    "5m cache input": 5.00,
+                    "1h cache input": 8.00,
+                    "cache hits/refreshes": 0.20,
+                    "output": 20.00
                 },
                 "rate_limits": {
                     "RPM": 4000,
@@ -548,19 +549,18 @@
                     "RPD": null
                 }
             },
-            "claude-opus-5-5":{
+            "claude-haiku-5-5":{
                 "extended_thinking": true,
-                "thinking_off": "lowest_effort",
+                "thinking_off": "disabled",
                 "temperature_supported": false,
-                "always_on_adaptive_thinking": true,
                 "effort_options": ["low", "medium", "high", "xhigh", "max"],
                 "max_tokens": 128000,
                 "cost": {
-                    "input": 4.00,
-                    "5m cache input": 5.00,
-                    "1h cache input": 8.00,
-                    "cache hits/refreshes": 0.20,
-                    "output": 20.00
+                    "input": 0.10,
+                    "5m cache input": 0.125,
+                    "1h cache input": 0.20,
+                    "cache hits/refreshes": 0.01,
+                    "output": 0.50
                 },
                 "rate_limits": {
                     "RPM": 4000,
@@ -807,11 +807,11 @@
                 "temperature_supported": false,
                 "max_tokens": 65536,
                 "cost": {
-                    "input": 2.00,
+                    "input": 4.00,
                     "cache": {
-                        "text": 0.10
+                        "text": 0.20
                     },
-                    "output": 10.00
+                    "output": 20.00
                 },
                 "rate_limits": {
                     "RPM": 1000,
@@ -826,11 +826,11 @@
                 "temperature_supported": false,
                 "max_tokens": 32768,
                 "cost": {
-                    "input": 2.00,
+                    "input": 4.00,
                     "cache": {
-                        "text": 0.10
+                        "text": 0.20
                     },
-                    "output": 10.00
+                    "output": 20.00
                 },
                 "rate_limits": {
                     "RPM": 1000,
@@ -969,46 +969,6 @@
                 "rate_limits": {
                     "RPM": 1000,
                     "TPM": 2000000,
-                    "RPD": 10000
-                }
-            },
-            "gemini-2.5-pro": {
-                "extended_thinking": true,
-                "thinking_off": "lowest_effort",
-                "min_thinking_budget": 128,
-                "max_thinking_budget": 32768,
-                "max_tokens": 65536,
-                "cost": {
-                    "input": 1.25,
-                    "cache": {
-                        "text": 0.125,
-                        "storage hour": 4.50
-                    },
-                    "output": 10.00
-                },
-                "rate_limits": {
-                    "RPM": 150,
-                    "TPM": 2000000,
-                    "RPD": 1000
-                }
-            },
-            "gemini-2.5-flash": {
-                "extended_thinking": true,
-                "thinking_off": "disabled",
-                "min_thinking_budget": 0,
-                "max_thinking_budget": -1,
-                "max_tokens": 65536,
-                "cost": {
-                    "input": 0.30,
-                    "cache": {
-                        "text": 0.03,
-                        "storage hour": 1.00
-                    },
-                    "output": 2.50
-                },
-                "rate_limits": {
-                    "RPM": 1000,
-                    "TPM": 1000000,
                     "RPD": 10000
                 }
             },

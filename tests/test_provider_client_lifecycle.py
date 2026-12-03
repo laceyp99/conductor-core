@@ -53,7 +53,7 @@ def test_generation_closes_owned_client(
         adapter, initialize, model = (
             google,
             "initialize_gemini_client",
-            "gemini-2.5-flash",
+            "gemini-3.5-flash-lite",
         )
         client = sdk.Client(api_key="unused")
         resource, method = client.models, "generate_content"

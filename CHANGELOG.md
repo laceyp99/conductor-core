@@ -8,6 +8,26 @@ while its public API is still in initial development.
 
 ## [Unreleased]
 
+## [0.15.4] - 2026-12-03
+
+### Changed
+
+- Listed Claude Fable 5.2 first, followed by Opus 5.5, Sonnet 5.5, Haiku 5.5,
+  Fable 5.1, and Fable 5.
+
+### Fixed
+
+- Updated standard API cost estimates for GPT-5.6 Sol and for Gemini 4 Carbon
+  and Argon after Google's November 30 introductory pricing cutoff.
+- Gemini 3.8 Flash and 3.6 Flash keep their introductory rates through
+  December 31, 2026.
+
+### Removed
+
+- Removed `gemini-2.5-pro` and `gemini-2.5-flash` from Core's model list after
+  Google retired both models. Use `gemini-3.8-flash` and `gemini-3.5-flash-lite`,
+  respectively, in generation requests.
+
 ## [0.15.3] - 2026-11-29
 
 ### Fixed

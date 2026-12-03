@@ -25,18 +25,18 @@ def _cache(reads, writes):
     ("model", "input_tokens", "output_tokens", "details", "expected_microdollars"),
     [
         pytest.param(MINI, 100, 0, _reads(150), 7.5, id="excess-cache-reads"),
-        pytest.param(SOL, 1000, 100, _cache(300, 200), 5120, id="writes-before-reads"),
+        pytest.param(SOL, 1000, 100, _cache(300, 200), 6900, id="writes-before-reads"),
         pytest.param(MINI, 100, 0, _cache(20, 30), 13.5, id="missing-write-rate"),
         pytest.param(MINI, 100, 20, {}, 27, id="omitted-details"),
         pytest.param(MINI, 100, 20, NULL_DETAILS, 27, id="null-details"),
         pytest.param(MINI, 100, 20, _reads(25), 25.125, id="reads-only"),
         pytest.param(MINI, 100, 20, _cache(None, None), 27, id="null-cache-counts"),
-        pytest.param(SOL, 100, 0, _cache(80, 150), 500, id="excess-writes"),
+        pytest.param(SOL, 100, 0, _cache(80, 150), 625, id="excess-writes"),
         pytest.param(
-            SOL, 100, 0, _cache(150, -20), 40, id="excess-reads-negative-writes"
+            SOL, 100, 0, _cache(150, -20), 50, id="excess-reads-negative-writes"
         ),
         pytest.param(SOL, -100, 0, _cache(50, 50), 0, id="negative-input"),
-        pytest.param(SOL, 100, 0, _cache(-50, -50), 400, id="negative-cache-counts"),
+        pytest.param(SOL, 100, 0, _cache(-50, -50), 500, id="negative-cache-counts"),
         pytest.param(MINI, 100, None, NULL_DETAILS, 15, id="null-output"),
         pytest.param(MINI, 100, -50, NULL_DETAILS, 15, id="negative-output"),
     ],
