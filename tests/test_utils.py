@@ -105,7 +105,10 @@ def test_scale_returns_expected_note_family_for_c_major():
         # One letter per degree would need double sharps or flats here.
         ("D#", "major", "D# F G G# A# C D"),
         ("G#", "harmonic minor", "G# A# B C# D# E G"),
-        ("Fb", "major", "E Gb Ab A B Db Eb"),
+        # Unusual roots are respelled before falling back.
+        ("Fb", "major", "E F# G# A B C# D#"),
+        ("Ebb", "major", "D E F# G A B C#"),
+        ("E#", "major", "F G A Bb C D E"),
     ],
 )
 def test_spell_scale_uses_readable_single_accidentals(root, mode, expected):

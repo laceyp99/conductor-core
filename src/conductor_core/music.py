@@ -500,9 +500,11 @@ def spell_scale(root: str, scale_mode: str) -> list[str]:
     """Return one readable note name per scale degree.
 
     Each degree uses its own letter (D major: D, E, F#, G, A, B, C#). When
-    that would need a double sharp or double flat, the scale falls back to
-    single accidentals in the root's direction instead (D# major: D#, F, G,
-    G#, A#, C, D), because models tend to drop one accidental from doubles.
+    that would need a double sharp or double flat, an unusual root is first
+    respelled to its common name (Fb major is spelled as E major). If the
+    scale still needs doubles, it falls back to single accidentals in the
+    root's direction (D# major: D#, F, G, G#, A#, C, D), because models tend
+    to drop one accidental from doubles.
 
     Args:
         root (str): A note name accepted by ``GenerationRequest.key``.
@@ -516,17 +518,18 @@ def spell_scale(root: str, scale_mode: str) -> list[str]:
         raise ValueError(f"Invalid scale mode: {scale_mode}")
     root = _clean_pitch_name(root)
     root_pc = note_name_to_pitch_class(root)
-
-    start = _LETTERS.index(root[0])
-    spelled = []
-    for degree, interval in enumerate(intervals):
-        letter = _LETTERS[(start + degree) % 7]
-        offset = (root_pc + interval - _NATURAL_PITCH_CLASSES[letter] + 6) % 12 - 6
-        spelled.append(letter + ("#" * offset if offset > 0 else "b" * -offset))
-    if not any("##" in note or "bb" in note for note in spelled):
-        return spelled
-
     names = _FLAT_NOTE_NAMES if "b" in root[1:] else NOTE_NAMES
+
+    for candidate in (root, names[root_pc]):
+        start = _LETTERS.index(candidate[0])
+        spelled = []
+        for degree, interval in enumerate(intervals):
+            letter = _LETTERS[(start + degree) % 7]
+            offset = (root_pc + interval - _NATURAL_PITCH_CLASSES[letter] + 6) % 12 - 6
+            spelled.append(letter + ("#" * offset if offset > 0 else "b" * -offset))
+        if not any("##" in note or "bb" in note for note in spelled):
+            return spelled
+
     return [names[(root_pc + interval) % 12] for interval in intervals]
 
 
