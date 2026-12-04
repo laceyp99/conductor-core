@@ -93,6 +93,36 @@ def test_scale_returns_expected_note_family_for_c_major():
         assert note_name in scale_notes
 
 
+@pytest.mark.parametrize(
+    ("root", "mode", "expected"),
+    [
+        ("D", "major", "D E F# G A B C#"),
+        ("F", "minor", "F G Ab Bb C Db Eb"),
+        ("F#", "Major", "F# G# A# B C# D# E#"),
+        ("Gb", "major", "Gb Ab Bb Cb Db Eb F"),
+        ("A", "harmonic minor", "A B C D E F G#"),
+        ("C", "melodic minor", "C D Eb F G A B"),
+        # One letter per degree would need double sharps or flats here.
+        ("D#", "major", "D# F G G# A# C D"),
+        ("G#", "harmonic minor", "G# A# B C# D# E G"),
+        ("Fb", "major", "E Gb Ab A B Db Eb"),
+    ],
+)
+def test_spell_scale_uses_readable_single_accidentals(root, mode, expected):
+    assert utils.spell_scale(root, mode) == expected.split()
+
+
+def test_spell_scale_never_needs_double_accidentals_for_accepted_keys():
+    for root in (note for names in utils.ENHARMONIC_NOTE_NAMES for note in names):
+        for mode, intervals in utils.SCALE_INTERVALS.items():
+            notes = utils.spell_scale(root, mode)
+            root_pc = utils.note_name_to_pitch_class(root)
+            assert [utils.note_name_to_pitch_class(n) for n in notes] == [
+                (root_pc + interval) % 12 for interval in intervals
+            ]
+            assert not any("##" in n or "bb" in n for n in notes), (root, mode)
+
+
 @pytest.mark.parametrize("mode", ["Major", "MAJOR", "Harmonic Minor"])
 def test_scale_accepts_modes_case_insensitively_like_generation_request(mode):
     assert utils.scale("C", mode) == utils.scale("C", mode.lower())

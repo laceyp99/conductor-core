@@ -172,7 +172,9 @@ def test_engine_generates_persisted_artifacts_with_mocked_provider(
         (generation_dir / "messages.json").read_text(encoding="utf-8")
     ) == [{"role": "user", "content": "prompt"}]
     assert captured["model_choice"] == "gpt-4o-mini"
-    assert captured["prompt"] == "C Major warm rhodes loop."
+    assert captured["prompt"] == (
+        "Key: C Major\nScale notes: C, D, E, F, G, A, B\n\nwarm rhodes loop."
+    )
     assert captured["provider_credentials"].openai_api_key == "openai-key"
     assert captured["request_timeout"] == 2.5
     assert captured["system_prompt"] == "config prompt"

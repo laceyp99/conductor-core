@@ -8,6 +8,22 @@ while its public API is still in initial development.
 
 ## [Unreleased]
 
+## [0.16.0] - 2026-12-04
+
+### Added
+
+- Loop and variation requests now list the selected key's scale notes in the
+  model message, for example `Scale notes: D, E, F#, G, A, B, C#` for D major.
+  Keys that would need double sharps or flats are listed with single
+  accidentals. Saved history still records only your description as the prompt.
+- Added `conductor_core.music.spell_scale()` for one readable note name per
+  scale degree.
+
+### Fixed
+
+- The note pitch schema now shows accidentals in its examples, so models are
+  less likely to write `E` where a flat key needs `Eb`.
+
 ## [0.15.4] - 2026-12-03
 
 ### Changed
