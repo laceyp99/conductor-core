@@ -80,7 +80,10 @@ def _validate_midi_pitch(note: "Note") -> "Note":
 class Note(BaseModel):
     pitch: str = Field(
         ...,
-        description='Pitch of the note (e.g. "C", "D", "E", "F", "G", "A", "B") Please do not include the octave number',
+        description=(
+            'Pitch name including any accidental (e.g. "C", "F#", "Bb", "E#"). '
+            "Do not include the octave number"
+        ),
     )
     octave: int = Field(
         ...,
