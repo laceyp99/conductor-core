@@ -186,6 +186,9 @@ def test_generate_variations_persists_ordered_children_and_one_manifest(
     assert [item.index for item in result.items] == [0, 1]
     assert all(item.generation.cost is None for item in result.items)
     assert captured["count"] == 2
+    assert captured["prompt"] == (
+        "Key: C Major\nScale notes: C, D, E, F, G, A, B\n\nwarm keys."
+    )
     assert captured["system_prompt"] == "shared override"
     assert captured["request_timeout"] == 3.0
     assert result.metadata.prompt_version == "override"

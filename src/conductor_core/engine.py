@@ -42,6 +42,16 @@ _AudioOutcome = tuple[str | None, str | None, str | None]
 _MAX_AUDIO_RENDER_WORKERS = 4
 
 
+def _user_prompt(request: GenerationRequest | VariationGenerationRequest) -> str:
+    """Build the provider message with the request's spelled scale notes."""
+    notes = ", ".join(music.spell_scale(request.key, request.scale))
+    return (
+        f"Key: {request.key} {request.scale}\n"
+        f"Scale notes: {notes}\n\n"
+        f"{request.description}."
+    )
+
+
 class LoopGenerationEngine:
     """Synchronous Core engine for provider-backed loop generation."""
 
@@ -88,7 +98,7 @@ class LoopGenerationEngine:
         workspace = None
         finalized = False
         warnings = []
-        prompt = f"{request.key} {request.scale} {request.description}."
+        prompt = _user_prompt(request)
         system_prompt = (
             request.prompt_override
             or self.config.prompt_override
@@ -186,7 +196,7 @@ class LoopGenerationEngine:
             if request.prompt_override or self.config.prompt_override
             else music.VARIATION_PROMPT_VERSION
         )
-        prompt = f"{request.key} {request.scale} {request.description}."
+        prompt = _user_prompt(request)
 
         try:
             max_generations = self.store.max_generations
