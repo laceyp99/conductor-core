@@ -4,14 +4,16 @@ import sys
 from pathlib import Path
 
 
-def test_core_import_does_not_load_ui_dashboard_or_eval_modules():
+def test_core_import_does_not_load_ui_eval_or_provider_sdk_modules():
     core_src = Path(__file__).resolve().parents[1] / "src"
     env = os.environ.copy()
     env["PYTHONPATH"] = str(core_src)
+    # Provider SDKs load on the first request to that provider.
     code = (
         "import conductor_core, sys; "
-        "blocked = ['gradio', 'dash', 'plotly', 'evaluation']; "
-        "print({name: name in sys.modules for name in blocked})"
+        "blocked = ['gradio', 'dash', 'plotly', 'evaluation', "
+        "'openai', 'anthropic', 'google.genai', 'ollama']; "
+        "print(sorted(name for name in blocked if name in sys.modules))"
     )
 
     result = subprocess.run(
@@ -22,9 +24,7 @@ def test_core_import_does_not_load_ui_dashboard_or_eval_modules():
         env=env,
     )
 
-    assert result.stdout.strip() == (
-        "{'gradio': False, 'dash': False, 'plotly': False, 'evaluation': False}"
-    )
+    assert result.stdout.strip() == "[]"
 
 
 def test_missing_provider_sdks_keep_imports_safe_and_generation_errors_actionable():
