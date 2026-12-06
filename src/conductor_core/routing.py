@@ -1,18 +1,16 @@
 """Provider routing for Conductor Core."""
 
+import importlib
 import logging
 from collections.abc import Mapping
 from dataclasses import dataclass
+from types import ModuleType
 from typing import Any, cast
 
 from conductor_core.config import ProviderCredentials
 from conductor_core.models import Loop
 from conductor_core.music import get_model_info
 from conductor_core.provider_types import ProviderId, ProviderMessage
-from conductor_core.providers import anthropic as claude_api
-from conductor_core.providers import google as gemini_api
-from conductor_core.providers import ollama as ollama_api
-from conductor_core.providers import openai as openai_api
 from conductor_core.providers._reasoning import _resolve_discrete_effort
 from conductor_core.variations import VariationUsage
 
@@ -71,12 +69,19 @@ def _resolve_reasoning_effort(
 
 # Cloud adapters keep their own loop_gen/variations_gen so wire schemas stay explicit.
 # This table is the single list of cloud providers, checked in this order.
-_CLOUD_ADAPTERS = {
-    "OpenAI": openai_api,
-    "Google": gemini_api,
-    "Anthropic": claude_api,
+# Adapters import their SDKs at module level, so routing imports them on first
+# use to keep `import conductor_core` free of provider SDKs.
+_CLOUD_ADAPTER_MODULES = {
+    "OpenAI": "conductor_core.providers.openai",
+    "Google": "conductor_core.providers.google",
+    "Anthropic": "conductor_core.providers.anthropic",
 }
-_CLOUD_PROVIDERS = cast("tuple[ProviderId, ...]", tuple(_CLOUD_ADAPTERS))
+_CLOUD_PROVIDERS = cast("tuple[ProviderId, ...]", tuple(_CLOUD_ADAPTER_MODULES))
+
+
+def _cloud_adapter(provider: ProviderId) -> ModuleType:
+    """Import and return the adapter module for a cloud provider."""
+    return importlib.import_module(_CLOUD_ADAPTER_MODULES[provider])
 
 
 @dataclass(frozen=True)
@@ -120,6 +125,8 @@ def _resolve_route(
             ),
             model_capabilities=None,
         )
+
+    from conductor_core.providers import ollama as ollama_api
 
     status = ollama_api.get_model_status(
         model_choice,
@@ -181,6 +188,8 @@ def generate_midi(
         ollama_num_ctx,
     )
     if route.provider == "Ollama":
+        from conductor_core.providers import ollama as ollama_api
+
         loop, messages, loop_cost = ollama_api.loop_gen(
             prompt=prompt,
             model=model_choice,
@@ -194,7 +203,7 @@ def generate_midi(
             num_ctx=ollama_num_ctx,
         )
     else:
-        loop, messages, loop_cost = _CLOUD_ADAPTERS[route.provider].loop_gen(
+        loop, messages, loop_cost = _cloud_adapter(route.provider).loop_gen(
             prompt=prompt,
             model=model_choice,
             temp=temp,
@@ -233,6 +242,8 @@ def generate_variations(
     )
     variation_prompt = f"Requested variation count: {count}\n\n{prompt}"
     if route.provider == "Ollama":
+        from conductor_core.providers import ollama as ollama_api
+
         collection, messages, cost, usage = ollama_api.variations_gen(
             prompt=variation_prompt,
             model=model_choice,
@@ -246,9 +257,9 @@ def generate_variations(
             num_ctx=ollama_num_ctx,
         )
     else:
-        collection, messages, cost, usage = _CLOUD_ADAPTERS[
+        collection, messages, cost, usage = _cloud_adapter(
             route.provider
-        ].variations_gen(
+        ).variations_gen(
             prompt=variation_prompt,
             model=model_choice,
             temp=temp,

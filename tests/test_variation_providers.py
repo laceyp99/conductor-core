@@ -12,7 +12,7 @@ pytest.importorskip("ollama")
 pytest.importorskip("openai")
 
 from conductor_core import routing
-from conductor_core.providers import anthropic, google, ollama
+from conductor_core.providers import anthropic, google, ollama, openai
 from conductor_core.providers._variations import VariationCollection
 from conductor_core.variations import VariationUsage
 
@@ -27,16 +27,16 @@ def test_collection_rejects_the_complete_payload_when_one_item_is_malformed(
 
 
 @pytest.mark.parametrize(
-    ("provider", "model", "adapter_name"),
+    ("provider", "model", "adapter"),
     [
-        ("OpenAI", "openai-model", "openai_api"),
-        ("Google", "google-model", "gemini_api"),
-        ("Anthropic", "anthropic-model", "claude_api"),
-        ("Ollama", "ollama-model", "ollama_api"),
+        ("OpenAI", "openai-model", openai),
+        ("Google", "google-model", google),
+        ("Anthropic", "anthropic-model", anthropic),
+        ("Ollama", "ollama-model", ollama),
     ],
 )
 def test_routing_normalizes_all_variation_providers(
-    monkeypatch, provider, model, adapter_name, sample_loop
+    monkeypatch, provider, model, adapter, sample_loop
 ):
     model_info = {"models": {"OpenAI": {}, "Google": {}, "Anthropic": {}}}
     if provider != "Ollama":
@@ -44,7 +44,7 @@ def test_routing_normalizes_all_variation_providers(
     monkeypatch.setattr(routing, "get_model_info", lambda: model_info)
     if provider == "Ollama":
         monkeypatch.setattr(
-            routing.ollama_api,
+            ollama,
             "get_model_status",
             lambda model_name, **kwargs: ollama.OllamaModelInspection(
                 model_name, {}, None
@@ -58,9 +58,7 @@ def test_routing_normalizes_all_variation_providers(
         calls.append(kwargs)
         return collection, [{"role": "assistant", "content": "response"}], 0.25, usage
 
-    monkeypatch.setattr(
-        getattr(routing, adapter_name), "variations_gen", fake_variations_gen
-    )
+    monkeypatch.setattr(adapter, "variations_gen", fake_variations_gen)
 
     result = routing.generate_variations(model, "brief", 2, request_timeout=3.0)
 
@@ -85,7 +83,7 @@ def test_routing_preserves_nullable_usage(monkeypatch, sample_loop):
     )
     collection = SimpleNamespace(variations=[sample_loop])
     monkeypatch.setattr(
-        routing.openai_api,
+        openai,
         "variations_gen",
         lambda **kwargs: (collection, [], None, None),
     )

@@ -13,7 +13,7 @@ import conductor_core
 from conductor_core import routing
 from conductor_core.config import GenerationRequest, VariationGenerationRequest
 from conductor_core.errors import ProviderContextLengthError, ProviderRequestError
-from conductor_core.providers import ollama
+from conductor_core.providers import ollama, openai
 
 CAPABILITIES = {"extended_thinking": True, "effort_options": []}
 
@@ -153,7 +153,7 @@ def test_context_error_reports_requested_num_ctx(monkeypatch):
 def test_routing_ignores_ollama_num_ctx_for_cloud_models(monkeypatch, caplog):
     calls = []
     monkeypatch.setattr(
-        routing.openai_api,
+        openai,
         "loop_gen",
         lambda **kwargs: calls.append(kwargs) or (None, [], 0),
     )

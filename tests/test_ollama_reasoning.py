@@ -265,7 +265,7 @@ def test_ollama_routing_rejects_invalid_effort(monkeypatch, generator):
     model_info = {"models": {"OpenAI": {}, "Google": {}, "Anthropic": {}}}
     monkeypatch.setattr(routing, "get_model_info", lambda: model_info)
     monkeypatch.setattr(
-        routing.ollama_api,
+        ollama,
         "get_model_status",
         lambda model_name, **kwargs: ollama.OllamaModelInspection(
             name=model_name,
