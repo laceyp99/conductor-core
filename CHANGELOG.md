@@ -14,8 +14,11 @@ while its public API is still in initial development.
 
 - `import conductor_core` is about 2 seconds faster because provider SDKs now
   load on the first request to that provider.
-- `conductor_core.routing` no longer exposes the `openai_api`, `gemini_api`,
-  `claude_api`, and `ollama_api` module aliases. Patch or import
+
+### Removed
+
+- Removed the `openai_api`, `gemini_api`, `claude_api`, and `ollama_api` module
+  aliases from `conductor_core.routing`. Patch or import
   `conductor_core.providers.<provider>` directly instead.
 
 ## [0.16.0] - 2026-12-04
