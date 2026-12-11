@@ -8,6 +8,12 @@ while its public API is still in initial development.
 
 ## [Unreleased]
 
+## [0.16.2] - 2026-12-11
+
+### Added
+
+- Added OpenAI GPT-6.3 Astra for loop and variation generation.
+
 ## [0.16.1] - 2026-12-05
 
 ### Changed
