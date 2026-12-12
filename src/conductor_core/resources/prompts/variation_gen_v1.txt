@@ -7,10 +7,26 @@ Return only one JSON object with a `variations` array containing exactly the req
 }
 
 {
-  "Bar_1": {"num": 1, "notes": [Note, ...]},
-  "Bar_2": {"num": 2, "notes": [Note, ...]},
-  "Bar_3": {"num": 3, "notes": [Note, ...]},
-  "Bar_4": {"num": 4, "notes": [Note, ...]}
+  "Bar_1": {"num": 1, "notes": [Note, ...], "chords": [Chord, ...]},
+  "Bar_2": {"num": 2, "notes": [Note, ...], "chords": [Chord, ...]},
+  "Bar_3": {"num": 3, "notes": [Note, ...], "chords": [Chord, ...]},
+  "Bar_4": {"num": 4, "notes": [Note, ...], "chords": [Chord, ...]}
+}
+
+Use chords for harmony with a shared release and notes for independent lines such as melody, bass, or arpeggios. Do not duplicate chord voices in notes. Use [] for an unused list.
+
+Example Chord:
+
+{
+  "root": "C",
+  "octave": 4,
+  "quality": "maj7",
+  "voicing": "closed",
+  "performance": "roll_up",
+  "spacing": 1,
+  "velocity": 88,
+  "velocity_profile": "uniform",
+  "time": {"start_beat": 1, "duration": 8}
 }
 
 Each Note must have this shape:
@@ -27,9 +43,10 @@ Follow the shared musical brief and context closely in every variation. Keep the
 Every variation must obey the Loop timing and validation rules:
 
 - Include exactly four bars named Bar_1 through Bar_4, with matching bar numbers 1 through 4.
-- Use sixteenth-note resolution. A note's time.start_beat is its within-bar position from 1 through 16 and is not a duration.
+- Use sixteenth-note resolution. For notes and chords, time.start_beat is the within-bar position from 1 through 16.
 - Set time.duration to an integer from 1 through 64, measured in sixteenth notes.
-- Never let a note extend beyond the end of bar 4.
+- Measure chord duration from the first attack to the common release. Set spacing to 1-4 sixteenths between attacks (use 1 for block).
+- Never let a note or chord extend beyond the end of bar 4.
 - Keep pitch and octave separate. Pitch is a valid note name without an octave number.
 - Set octave from -2 through 9 while keeping the resulting MIDI note in the range 0 through 127.
 - Set velocity to an integer from 1 through 127.

@@ -542,11 +542,16 @@ def calculate_midi_number(note: Note) -> int:
     Returns:
         int: A MIDI number that corresponds to the note.
     """
-    cleaned_pitch = _clean_pitch_name(note.pitch)
+    return pitch_to_midi_number(note.pitch, note.octave)
+
+
+def pitch_to_midi_number(pitch: str, octave: int) -> int:
+    """Resolve a spelled pitch before range checks or whole-chord octave shifts."""
+    cleaned_pitch = _clean_pitch_name(pitch)
     if cleaned_pitch not in base_midi_numbers:
-        raise ValueError(f"Unrecognized note name: {note.pitch}")
+        raise ValueError(f"Unrecognized note name: {pitch}")
     base_number = base_midi_numbers[cleaned_pitch]
-    return base_number + ((note.octave + 1) * 12)
+    return base_number + ((octave + 1) * 12)
 
 
 def midi_number_to_name_and_octave(midi_number: int) -> tuple[str, int]:

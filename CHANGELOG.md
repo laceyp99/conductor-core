@@ -8,6 +8,15 @@ while its public API is still in initial development.
 
 ## [Unreleased]
 
+## [0.17.0] - 2026-12-12
+
+### Added
+
+- Loops and variations can now mix individual notes with chords, including
+  rolled chords, drop voicings, and velocity profiles. Use
+  `loop.expanded_notes()` to read all the notes in playback order.
+  Existing notes-only loops still load.
+
 ## [0.16.2] - 2026-12-11
 
 ### Added

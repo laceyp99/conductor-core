@@ -64,6 +64,74 @@ with `conductor_core.music.get_model_info()` or
 rather than assuming
 all models accept temperature or the same reasoning settings.
 
+## Chords and notes
+
+Each bar in a loop or variation has two lists. Put harmony that shares a
+release in `chords` and independent parts such as melody, bass, or arpeggios
+in `notes`. Use an empty list for an unused part. Older bars that omit
+`chords` load with an empty chord list.
+
+For example, this C major seventh chord rolls upward one sixteenth at a
+time. All four voices stop together halfway through the bar.
+
+```python
+from conductor_core.models import Bar, Chord, TimeInformation
+
+chord = Chord(
+    root="C",
+    octave=4,
+    quality="maj7",
+    voicing="closed",
+    performance="roll_up",
+    spacing=1,
+    velocity=88,
+    velocity_profile="top_heavy",
+    time=TimeInformation(start_beat=1, duration=8),
+)
+bar = Bar(num=1, notes=[], chords=[chord])
+notes = bar.expanded_notes()
+```
+
+| Voice | Start (sixteenths) | Duration (sixteenths) | Velocity |
+| --- | ---: | ---: | ---: |
+| C4 | 1 | 8 | 76 |
+| E4 | 2 | 7 | 84 |
+| G4 | 3 | 6 | 92 |
+| B4 | 4 | 5 | 100 |
+
+Use `chord.expand()` for one chord or `bar.expanded_notes()` for both lists
+when all attacks start in the bar. For rolls that cross a bar line, use
+`loop.expanded_notes()`. It returns `(bar_number, note)` pairs in start order,
+with each start relative to its actual bar (1 through 4). MIDI export then
+applies the [same-pitch overlap rules](artifacts-and-audio.md#direct-midi-utilities).
+
+### Chord settings
+
+- **Pitch.** Supply a `root` such as `"Eb"` and an `octave` from -2 to 9.
+  Choose a `quality` of `"5"`, `"major"`, `"minor"`, `"dim"`, `"aug"`,
+  `"sus2"`, `"sus4"`, `"maj7"`, `"min7"`, `"7"`, `"maj9"`, or `"min9"`.
+  Ninth chords keep the ninth 14 semitones above the root in root position.
+- **Voicing.** `closed` starts in root position. `drop_2` lowers the
+  second voice from the top by an octave and needs at least three voices.
+  `drop_3` lowers the third and `drop_2_4` lowers the second and fourth.
+  Both need four or more voices. Core warns and uses `closed` if there are
+  too few voices. If pitches fall outside MIDI range 0 to 127, Core warns
+  and shifts the whole chord by the fewest octaves needed to fit.
+- **Performance.** `block` starts all voices together and ignores `spacing`.
+  `roll_up` and `roll_down` play voices in pitch order. `bass_first` plays
+  the lowest voice, then the others together. Set `spacing` to 1 through 4
+  sixteenths between starts. If the attacks cannot fit before the shared
+  release, Core warns and reduces spacing to the largest value that fits,
+  falling back to `block` if necessary. Notes and chords must end by bar 4's
+  final boundary.
+- **Dynamics.** `velocity_profile` applies by pitch after voicing, even on
+  a downward roll. `uniform` uses the base `velocity` for every voice.
+  `top_heavy` spreads offsets from -12 to +12 from low to high, and
+  `bottom_heavy` reverses them. `outer_accent` adds 12 to the lowest and
+  highest voices and subtracts 12 from the rest. `inner_accent` reverses
+  those offsets. Both accents use uniform velocity for two voices.
+  Core limits each resulting velocity to 1 through 127.
+
 ## Reasoning settings
 
 For models with discrete `effort_options`, options are ordered from lowest to

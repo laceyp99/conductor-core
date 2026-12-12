@@ -226,15 +226,20 @@ independent patterns without a shared timeline, so `midi_to_loop()` rejects it
 with `ValueError` and `midi_to_mp3()` reports `AudioRenderingError`. Extract the
 desired pattern into a format 0 or 1 file before using these utilities.
 
-MIDI export uses channel 0 and treats overlapping notes of the same MIDI pitch
+MIDI export combines [expanded chords and individual notes](generation.md#chords-and-notes)
+on one track. MIDI import fills `Bar.notes` and leaves `Bar.chords` empty.
+Keep the original `Loop` if you need the chord names or performance settings.
+
+Export uses channel 0 and treats overlapping notes of the same MIDI pitch
 as retriggers: the earlier note ends when the next note starts, including across
 bar boundaries. Notes that touch without overlapping are unchanged. Simultaneous
 notes of the same pitch keep the highest velocity, then the longest duration;
 exact duplicates become one MIDI note. Different pitches remain independent.
 
-`loop_to_midi()` returns one summary warning when this cleanup shortens or
-consolidates notes, with separate counts for each change. The engine includes it
-in the result's `warnings`. The source `Loop` and provider message history are
+`loop_to_midi()` returns warnings for chord adjustments and one summary warning
+when overlap cleanup shortens or consolidates notes, with separate counts for
+each change. The engine includes these in the result's `warnings`.
+The source `Loop` and provider message history are
 unchanged. Original generated timings remain in `messages.json` for normal
 generations and in the shared batch message history for variations. No additional
 Loop artifact is written. Direct utility callers must save their own source data
@@ -243,7 +248,7 @@ timings, not the original overlaps.
 
 Related modules include:
 
-- `conductor_core.models` for loop, bar, note, and timing models;
+- `conductor_core.models` for loop, bar, chord, note, and timing models;
 - `conductor_core.music` for model metadata, prompts, scales, and durations;
 - `conductor_core.routing` for lower-level routing, where `generate_midi()`
   returns a `LoopProviderResult` with `loop`, `messages`, `cost`, and
