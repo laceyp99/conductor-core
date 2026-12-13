@@ -43,7 +43,7 @@ loop_prompt = get_loop_prompt()
 assert isinstance(loop_prompt, str)
 assert loop_prompt.strip()
 
-assert VARIATION_PROMPT_VERSION == "variation_gen_v1"
+assert VARIATION_PROMPT_VERSION == "variation_gen_v2"
 variation_prompt = get_variation_prompt()
 assert isinstance(variation_prompt, str)
 assert variation_prompt.strip()

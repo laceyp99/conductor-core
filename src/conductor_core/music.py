@@ -195,7 +195,7 @@ THINKING_OFF_MODES = ("disabled", "lowest_effort")
 # standard "disabled" type. Add a value here before using it in metadata.
 THINKING_OFF_TYPES = ("between_tools",)
 
-VARIATION_PROMPT_VERSION = "variation_gen_v1"
+VARIATION_PROMPT_VERSION = "variation_gen_v2"
 
 
 def _validate_model_info(model_info: dict[str, Any]) -> None:

@@ -24,6 +24,8 @@ while its public API is still in initial development.
   `loop.expanded_notes()` to include chord tones.
 - Expansion and MIDI export group warnings by adjustment category. Dropped
   notes still get individual warnings with the bar, step and reason.
+- New variation batches use the chord-aware `variation_gen_v2` prompt.
+  Existing batch histories retain their original prompt labels.
 
 ## [0.17.0] - 2026-12-12
 
