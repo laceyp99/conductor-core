@@ -73,6 +73,10 @@ The generation being finalized takes priority during its retention pass, along
 with any protected variation batch. Core fills remaining capacity with the newest
 prior history, even if a clock change makes older work appear newer than the
 current generation. Future-dated records follow the same timestamp ordering.
+Core logs a warning and skips any saved generation it cannot read, such as one
+with denied permissions. Skipped generations are not deleted and do not count
+toward the limit. If the artifact root itself cannot be listed, Core logs a
+warning and deletes nothing until a later request can list it.
 Later requests can prune artifacts from previously returned generations or
 batches. Variation manifests have a separate
 lifetime and are not removed by generation retention; see

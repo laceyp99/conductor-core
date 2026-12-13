@@ -1362,8 +1362,16 @@ def _load_retention_candidates(artifact_root: str | Path) -> list[_RetentionCand
     if not os.path.isdir(root):
         return []
 
+    # The new generation is already saved when retention runs, so a directory that
+    # cannot be read must not fail the request.
+    try:
+        items = os.listdir(root)
+    except OSError as exc:
+        logger.warning("Skipping retention; could not list %s: %s", root, exc)
+        return []
+
     candidates = []
-    for item in os.listdir(root):
+    for item in items:
         if not item.startswith("gen_"):
             continue
 
@@ -1371,8 +1379,10 @@ def _load_retention_candidates(artifact_root: str | Path) -> list[_RetentionCand
         try:
             workspace = _build_workspace(gen_id, root)
             directory_stat = os.lstat(workspace.directory)
-        except (FileNotFoundError, ValueError) as exc:
-            logger.warning("Skipping unsafe retention candidate %s: %s", item, exc)
+        except (OSError, ValueError) as exc:
+            logger.warning(
+                "Skipping uninspectable retention candidate %s: %s", item, exc
+            )
             continue
 
         reparse_point = getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0)

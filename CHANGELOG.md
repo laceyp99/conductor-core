@@ -8,6 +8,15 @@ while its public API is still in initial development.
 
 ## [Unreleased]
 
+## [0.16.3] - 2026-12-12
+
+### Fixed
+
+- With `max_generations` set, an older generation folder that cannot be read, or
+  an artifact root that cannot be listed, no longer makes a successfully saved
+  generation raise. Core logs a warning, skips what it cannot read, and returns
+  the new result.
+
 ## [0.16.2] - 2026-12-11
 
 ### Added
