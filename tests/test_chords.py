@@ -7,6 +7,7 @@ from pydantic import ValidationError
 from conductor_core.midi import loop_to_midi, midi_to_loop
 from conductor_core.models import Chord, Loop, Note
 from conductor_core.music import calculate_midi_number
+from conductor_core.providers._variations import VariationCollection
 
 
 def chord(**changes: object) -> Chord:
@@ -147,6 +148,12 @@ def test_chord_release_beyond_loop_rejected(sample_loop):
         Loop.model_validate(sample_loop.model_dump())
 
 
+@pytest.mark.parametrize("contract", [Loop, VariationCollection])
+def test_generation_requires_both_lists(contract):
+    required = contract.model_json_schema()["$defs"]["Bar"]["required"]
+    assert {"num", "chords", "notes"} <= set(required)
+
+
 def test_historical_notes_only_loop_loads_and_renders(sample_loop, midi_builder):
     data = sample_loop.model_dump()
     for bar in data.values():
@@ -186,3 +193,37 @@ def test_midi_records_the_same_correction_as_bar_expansion(loop_factory):
     with pytest.warns(UserWarning, match="Bar 2.*-1 octave") as caught:
         loop.Bar_2.expanded_notes()
     assert loop_to_midi(MidiFile(), loop) == [str(caught[0].message)]
+
+
+def test_expansion_warnings_identify_the_caller_and_available_bar(loop_factory):
+    loop = loop_factory(bars=[[], [], [], []])
+    high = chord(octave=9, quality="maj9")
+    loop.Bar_2.chords.append(high)
+    for expand, location in (
+        (high.expand, "^step 1"),
+        (loop.Bar_2.expanded_notes, "^Bar 2, step 1"),
+        (loop.expanded_notes, "^Bar 2, step 1"),
+    ):
+        with pytest.warns(UserWarning, match=location) as caught:
+            expand()
+        assert caught[0].filename == __file__
+
+
+@pytest.mark.parametrize("start", [13, 14])
+def test_midi_drops_late_attacks_after_editing_final_bar(loop_factory, start):
+    loop = loop_factory(bars=[[], [], [], []])
+    loop.Bar_4.chords.append(
+        chord(
+            performance="roll_up", spacing=2, time={"start_beat": start, "duration": 16}
+        )
+    )
+    midi = MidiFile()
+    warnings = loop_to_midi(midi, loop)
+    assert any("Dropped" in message for message in warnings)
+    assert [(m.type, m.note) for m in midi.tracks[0] if not m.is_meta] == [
+        ("note_on", 60),
+        ("note_on", 64),
+        ("note_off", 60),
+        ("note_off", 64),
+    ]
+    assert sum(m.time for m in midi.tracks[0]) == 16 * midi.ticks_per_beat

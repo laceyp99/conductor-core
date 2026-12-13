@@ -133,6 +133,12 @@ def loop_to_midi(midi: MidiFile, loop: objects.Loop) -> list[str]:
 
         # Convert the note's time information to absolute ticks.
         note_start_tick = bar_offset + (start_beat - 1) * ticks_per_sixteenth
+        # An edit after validation can push a rolled attack past the last bar.
+        if note_start_tick >= final_bar_ticks:
+            report_adjustment(
+                f"Dropped MIDI note {note_num} starting at or beyond the four-bar loop boundary."
+            )
+            continue
         note_duration_ticks = duration * ticks_per_sixteenth
         note_end_tick = note_start_tick + note_duration_ticks
         if note_end_tick > final_bar_ticks:

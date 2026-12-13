@@ -13,9 +13,15 @@ while its public API is still in initial development.
 ### Added
 
 - Loops and variations can now mix individual notes with chords, including
-  rolled chords, drop voicings, and velocity profiles. Use
-  `loop.expanded_notes()` to read all the notes in playback order.
+  rolled chords, drop voicings, and velocity profiles.
   Existing notes-only loops still load.
+
+### Changed
+
+- **Behavior change.** Chords in `bar.chords` no longer need individual
+  entries in `bar.notes`.
+  If you read `bar.notes` to count, display or analyze all notes, switch to
+  `loop.expanded_notes()` to include chord tones.
 
 ## [0.16.2] - 2026-12-11
 

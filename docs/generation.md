@@ -71,6 +71,10 @@ release in `chords` and independent parts such as melody, bass, or arpeggios
 in `notes`. Use an empty list for an unused part. Older bars that omit
 `chords` load with an empty chord list.
 
+Core keeps generated chord tones out of `bar.notes`. If you read `bar.notes`
+to count, display or analyze all notes, switch to `loop.expanded_notes()`
+to include chord tones.
+
 For example, this C major seventh chord rolls upward one sixteenth at a
 time. All four voices stop together halfway through the bar.
 

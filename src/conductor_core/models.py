@@ -189,10 +189,13 @@ class Chord(BaseModel):
 
     def expand(self) -> list[Note]:
         """Return attacks in time order. Use Loop.expanded_notes for cross-bar rolls."""
-        return _within_bar(self._expand(1, _warn), 1)
+        messages: list[str] = []
+        attacks = self._expand(None, messages.append)
+        _warn(messages)
+        return _within_bar(attacks, 1)
 
     def _expand(
-        self, bar: int, report: Callable[[str], None]
+        self, bar: int | None, report: Callable[[str], None]
     ) -> list[tuple[int, Note]]:
         from conductor_core.music import (
             midi_number_to_name_and_octave,
@@ -200,8 +203,9 @@ class Chord(BaseModel):
         )
 
         def correct(message: str) -> None:
+            location = f"Bar {bar}, " if bar is not None else ""
             report(
-                f"Bar {bar}, step {self.time.start_beat.value}, "
+                f"{location}step {self.time.start_beat.value}, "
                 f"{self.root}{self.octave} {self.quality}: {message}"
             )
 
@@ -255,12 +259,13 @@ class Chord(BaseModel):
                     duration=DurationSixteenth(self.time.duration - delay),
                 ),
             )
-            result.append((bar + carry, note))
+            result.append(((1 if bar is None else bar) + carry, note))
         return result
 
 
-def _warn(message: str) -> None:
-    warnings.warn(message, UserWarning, stacklevel=4)
+def _warn(messages: list[str]) -> None:
+    for message in messages:
+        warnings.warn(message, UserWarning, stacklevel=3)
 
 
 def _within_bar(attacks: list[tuple[int, Note]], number: int) -> list[Note]:
@@ -273,6 +278,11 @@ def _within_bar(attacks: list[tuple[int, Note]], number: int) -> list[Note]:
 
 # Bar Objects
 class Bar(BaseModel):
+    # Request both lists from providers while accepting historical notes-only bars.
+    model_config = ConfigDict(
+        json_schema_extra={"required": ["num", "chords", "notes"]}
+    )
+
     num: int = Field(..., description="Number of the bar (e.g. 1-4)")
     chords: list[Chord] = Field(
         default_factory=list, description="Harmonic groups starting in this bar"
@@ -283,7 +293,10 @@ class Bar(BaseModel):
 
     def expanded_notes(self) -> list[Note]:
         """Combine individual and chord notes when all attacks fit within this bar."""
-        return _within_bar(self._expand(self.num, _warn), self.num)
+        messages: list[str] = []
+        attacks = self._expand(self.num, messages.append)
+        _warn(messages)
+        return _within_bar(attacks, self.num)
 
     def _expand(
         self, bar: int, report: Callable[[str], None]
@@ -324,14 +337,17 @@ class Loop(BaseModel):
         return _validate_loop_note_boundaries(self)
 
     def expanded_notes(
-        self, *, on_warning: Callable[[str], None] = _warn
+        self, *, on_warning: Callable[[str], None] | None = None
     ) -> list[tuple[int, Note]]:
         """Return (one-based bar, note) pairs in chronological order, including rolled attacks."""
+        messages: list[str] = []
+        report = messages.append if on_warning is None else on_warning
         attacks = []
         for number, bar in enumerate(
             (self.Bar_1, self.Bar_2, self.Bar_3, self.Bar_4), 1
         ):
-            attacks.extend(bar._expand(number, on_warning))
+            attacks.extend(bar._expand(number, report))
+        _warn(messages)
         return sorted(
             attacks,
             key=lambda item: (item[0], item[1].time.start_beat),
