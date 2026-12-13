@@ -12,10 +12,11 @@ while its public API is still in initial development.
 
 ### Fixed
 
-- With `max_generations` set, an older generation folder that cannot be read, or
-  an artifact root that cannot be listed, no longer makes a successfully saved
-  generation raise. Core logs a warning, skips what it cannot read, and returns
-  the new result.
+- With `max_generations` set, a successfully saved generation no longer raises
+  when Core cannot list the artifact root or check an older generation folder.
+  Core logs a warning, skips what it cannot read, and returns the new result.
+- On Python 3.11 and 3.12, a `gen_*` link that points to itself no longer breaks
+  loading history or makes a successfully saved generation raise.
 
 ## [0.16.2] - 2026-12-11
 

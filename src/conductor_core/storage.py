@@ -297,7 +297,8 @@ def _get_generation_dir(gen_id: str, artifact_root: str | Path | None = None) ->
 
     root = Path(_resolve_artifact_root(artifact_root)).resolve()
     generation_name = f"gen_{gen_id}"
-    candidate = (root / generation_name).resolve()
+    # Before Python 3.13, Path.resolve() raises RuntimeError for a self-pointing link.
+    candidate = Path(os.path.realpath(root / generation_name))
     if candidate.parent != root or candidate.name != generation_name:
         raise ValueError("generation path must be a direct child of the artifact root")
 
