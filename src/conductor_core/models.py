@@ -4,7 +4,14 @@ from collections.abc import Callable
 from enum import IntEnum
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    ValidationError,
+    field_validator,
+    model_validator,
+)
 
 from conductor_core._warnings import WarningCollector
 from conductor_core.chords import ChordQuality, _expand_chord
@@ -187,7 +194,18 @@ class Bar(BaseModel):
     def _expand(self, bar: int, collector: WarningCollector) -> list[tuple[int, Note]]:
         attacks = [(bar, note) for note in self.notes]
         for chord in self.chords:
-            attacks.extend(_expand_chord(chord, bar, collector))
+            # An in-place edit can bypass validation, including on nested timing.
+            try:
+                checked = Chord.model_validate(chord.model_dump(warnings=False))
+            except ValidationError as exc:
+                error = exc.errors(include_input=False)[0]
+                field = ".".join(map(str, error["loc"]))
+                step = getattr(getattr(chord, "time", None), "start_beat", None)
+                collector.drop(
+                    f"Dropped chord with invalid {field}: {error['msg']}", bar, step
+                )
+                continue
+            attacks.extend(_expand_chord(checked, bar, collector))
         return attacks
 
 

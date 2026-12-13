@@ -243,6 +243,8 @@ exact duplicates become one MIDI note. Different pitches remain independent.
 `loop_to_midi()` returns one warning per adjustment category. For example,
 shortened notes and consolidated duplicates get separate counts. Each
 dropped note gets its own warning with the bar, sixteenth step and reason.
+If an edit leaves a chord invalid after validation, bar and loop expansion
+skip that chord and report its location and reason separately.
 The engine includes these messages in the result's `warnings`.
 The source `Loop` and provider message history are
 unchanged. Original generated timings remain in `messages.json` for normal

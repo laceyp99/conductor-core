@@ -15,8 +15,9 @@ class WarningCollector:
         group = self._groups.setdefault(category, {})
         group.setdefault(detail, []).append(location)
 
-    def drop(self, reason: str, bar: int, step: int) -> None:
-        self._drops.append(f"{reason.removesuffix('.')} (bar {bar}, step {step}).")
+    def drop(self, reason: str, bar: int, step: int | None) -> None:
+        location = f"bar {bar}" if step is None else f"bar {bar}, step {step}"
+        self._drops.append(f"{reason.removesuffix('.')} ({location}).")
 
     def messages(self) -> list[str]:
         result = []

@@ -152,6 +152,25 @@ def test_reject_invalid_root_before_rendering():
         chord(root="H")
 
 
+@pytest.mark.parametrize(
+    "edit", [{"root": "H"}, {"quality": "bad"}, {"voicing": "bad"}]
+)
+def test_midi_skips_only_the_invalid_edited_chord(loop_factory, note_factory, edit):
+    loop = loop_factory(bars=[[note_factory(pitch="A")], [], [], []])
+    loop.Bar_1.chords.extend([chord().model_copy(update=edit), chord()])
+    midi = MidiFile()
+    (warning,) = loop_to_midi(midi, loop)
+    assert "Dropped chord" in warning
+    assert "bar 1, step 1" in warning
+    assert next(iter(edit)) in warning
+    assert sorted(m.note for m in midi.tracks[0] if m.type == "note_on") == [
+        60,
+        64,
+        67,
+        69,
+    ]
+
+
 def test_chord_release_beyond_loop_rejected(sample_loop):
     sample_loop.Bar_4.chords.append(chord(time={"start_beat": 16, "duration": 2}))
     with pytest.raises(ValidationError, match="loop boundary"):
