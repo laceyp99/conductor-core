@@ -209,6 +209,37 @@ def test_anthropic_stream_normalizes_timeout_error(monkeypatch, generation):
     client.close.assert_called_once_with()
 
 
+def test_google_request_treats_invalid_api_key_as_authentication_error(monkeypatch):
+    from google.genai import errors as genai_errors
+
+    original = genai_errors.ClientError(
+        400,
+        {
+            "error": {
+                "code": 400,
+                "message": "API key not valid. Please pass a valid API key.",
+                "status": "INVALID_ARGUMENT",
+                "details": [
+                    {
+                        "@type": "type.googleapis.com/google.rpc.ErrorInfo",
+                        "reason": "API_KEY_INVALID",
+                        "domain": "googleapis.com",
+                    }
+                ],
+            }
+        },
+    )
+    client = Mock()
+    client.models.generate_content.side_effect = original
+    monkeypatch.setattr(google_api, "initialize_gemini_client", lambda **kwargs: client)
+
+    with pytest.raises(ProviderAuthenticationError) as raised:
+        google_api.loop_gen("write a loop", "gemini-3.1-flash-lite")
+
+    assert raised.value.operation == "request"
+    assert raised.value.__cause__ is original
+
+
 def test_google_request_normalizes_rate_limit_error(monkeypatch):
     class GoogleAPIError(Exception):
         def __init__(self, code):

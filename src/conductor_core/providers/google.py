@@ -42,12 +42,29 @@ except ImportError:  # pragma: no cover - exercised only in minimal installs
     types = None
 
 
+def _google_error_reasons(exc: Exception) -> set[str]:
+    """Return the ``ErrorInfo`` reasons in a Google API error body."""
+    body = getattr(exc, "details", None)
+    error = body.get("error", body) if isinstance(body, dict) else None
+    items = error.get("details") if isinstance(error, dict) else None
+    if not isinstance(items, list):
+        return set()
+    return {
+        item["reason"]
+        for item in items
+        if isinstance(item, dict) and isinstance(item.get("reason"), str)
+    }
+
+
 def _raise_google_error(exc: Exception, operation: str) -> NoReturn:
     assert httpx2 is not None
     if isinstance(exc, httpx2.TimeoutException):
         error = ProviderTimeoutError("Google", str(exc), operation=operation)
     elif isinstance(exc, httpx2.NetworkError):
         error = ProviderConnectionError("Google", str(exc), operation=operation)
+    elif "API_KEY_INVALID" in _google_error_reasons(exc):
+        # Google answers a bad or expired key with 400, not 401.
+        error = ProviderAuthenticationError("Google", str(exc), operation=operation)
     else:
         error = error_for_status(
             "Google",

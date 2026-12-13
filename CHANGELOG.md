@@ -32,6 +32,9 @@ while its public API is still in initial development.
 - An Ollama server that disconnects before finishing its reply now raises
   `ProviderConnectionError`, including during model discovery. Unreadable
   responses and malformed hosts raise `ProviderRequestError`.
+- An invalid or expired Google API key now raises `ProviderAuthenticationError`
+  instead of `ProviderRequestError`. Google reports these keys with status 400
+  rather than 401.
 
 ## [0.16.3] - 2026-12-12
 
