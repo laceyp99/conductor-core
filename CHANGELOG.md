@@ -22,6 +22,8 @@ while its public API is still in initial development.
   entries in `bar.notes`.
   If you read `bar.notes` to count, display or analyze all notes, switch to
   `loop.expanded_notes()` to include chord tones.
+- Expansion and MIDI export group warnings by adjustment category. Dropped
+  notes still get individual warnings with the bar, step and reason.
 
 ## [0.17.0] - 2026-12-12
 

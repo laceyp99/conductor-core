@@ -1,11 +1,13 @@
 """Models used to generate MIDI information."""
 
-import warnings
 from collections.abc import Callable
 from enum import IntEnum
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+
+from conductor_core._warnings import WarningCollector
+from conductor_core.chords import ChordQuality, _expand_chord
 
 SIXTEENTHS_PER_BAR = 16
 BARS_PER_LOOP = 4
@@ -112,24 +114,6 @@ class Note(BaseModel):
         return _validate_midi_pitch(self)
 
 
-_CHORD_INTERVALS = {
-    "5": (0, 7),
-    "major": (0, 4, 7),
-    "minor": (0, 3, 7),
-    "dim": (0, 3, 6),
-    "aug": (0, 4, 8),
-    "sus2": (0, 2, 7),
-    "sus4": (0, 5, 7),
-    "maj7": (0, 4, 7, 11),
-    "min7": (0, 3, 7, 10),
-    "7": (0, 4, 7, 10),
-    "maj9": (0, 4, 7, 11, 14),
-    "min9": (0, 3, 7, 10, 14),
-}
-_DROPS = {"closed": (), "drop_2": (2,), "drop_3": (3,), "drop_2_4": (2, 4)}
-_MIN_VOICES = {"closed": 2, "drop_2": 3, "drop_3": 4, "drop_2_4": 4}
-
-
 class Chord(BaseModel):
     """A harmonic group with a shared release. Use individual notes for independent lines."""
 
@@ -137,20 +121,7 @@ class Chord(BaseModel):
 
     root: str = Field(description="Root pitch name without octave, e.g. Eb")
     octave: int = Field(strict=True, ge=-2, le=9)
-    quality: Literal[
-        "5",
-        "major",
-        "minor",
-        "dim",
-        "aug",
-        "sus2",
-        "sus4",
-        "maj7",
-        "min7",
-        "7",
-        "maj9",
-        "min9",
-    ]
+    quality: ChordQuality
     voicing: Literal["closed", "drop_2", "drop_3", "drop_2_4"] = Field(
         description="Drop voices counted from the top. Drop 2 needs 3 voices, other drops need 4."
     )
@@ -175,97 +146,12 @@ class Chord(BaseModel):
         note_name_to_pitch_class(value)
         return value
 
-    def _velocity_at(self, index: int, count: int) -> int:
-        offset = 0
-        if self.velocity_profile in ("top_heavy", "bottom_heavy"):
-            offset = 24 * index // (count - 1) - 12
-            if self.velocity_profile == "bottom_heavy":
-                offset = -offset
-        elif count > 2 and self.velocity_profile in ("outer_accent", "inner_accent"):
-            offset = 12 if index in (0, count - 1) else -12
-            if self.velocity_profile == "inner_accent":
-                offset = -offset
-        return min(127, max(1, self.velocity + offset))
-
     def expand(self) -> list[Note]:
         """Return attacks in time order. Use Loop.expanded_notes for cross-bar rolls."""
-        messages: list[str] = []
-        attacks = self._expand(None, messages.append)
-        _warn(messages)
+        collector = WarningCollector()
+        attacks = _expand_chord(self, None, collector)
+        collector.emit()
         return _within_bar(attacks, 1)
-
-    def _expand(
-        self, bar: int | None, report: Callable[[str], None]
-    ) -> list[tuple[int, Note]]:
-        from conductor_core.music import (
-            midi_number_to_name_and_octave,
-            pitch_to_midi_number,
-        )
-
-        def correct(message: str) -> None:
-            location = f"Bar {bar}, " if bar is not None else ""
-            report(
-                f"{location}step {self.time.start_beat.value}, "
-                f"{self.root}{self.octave} {self.quality}: {message}"
-            )
-
-        root = pitch_to_midi_number(self.root, self.octave)
-        pitches = [root + step for step in _CHORD_INTERVALS[self.quality]]
-        count = len(pitches)
-        if count < _MIN_VOICES[self.voicing]:
-            correct(f"{self.voicing} needs more voices, using closed")
-        else:
-            for position in _DROPS[self.voicing]:
-                pitches[-position] -= 12
-            pitches.sort()
-
-        shift = 0
-        while pitches[0] + shift < 0:
-            shift += 12
-        while pitches[-1] + shift > 127:
-            shift -= 12
-        if shift:
-            correct(f"shifted {shift // 12:+d} octave(s)")
-
-        # Groups are indexed by ascending pitch, even for descending rolls.
-        groups = list(range(count))
-        if self.performance == "block":
-            groups = [0] * count
-        elif self.performance == "roll_down":
-            groups.reverse()
-        elif self.performance == "bass_first":
-            groups = [0] + [1] * (count - 1)
-        spacing = self.spacing
-        if last_group := max(groups):
-            spacing = min(spacing, (self.time.duration - 1) // last_group)
-            if spacing < self.spacing:
-                correct(
-                    f"reduced spacing to {spacing}"
-                    if spacing
-                    else "too short, using block"
-                )
-
-        result = []
-        for index, pitch in enumerate(pitches):
-            delay = groups[index] * spacing
-            carry, beat = divmod(self.time.start_beat - 1 + delay, SIXTEENTHS_PER_BAR)
-            name, octave = midi_number_to_name_and_octave(pitch + shift)
-            note = Note(
-                pitch=name,
-                octave=octave,
-                velocity=self._velocity_at(index, count),
-                time=TimeInformation(
-                    start_beat=SixteenthNote(beat + 1),
-                    duration=DurationSixteenth(self.time.duration - delay),
-                ),
-            )
-            result.append(((1 if bar is None else bar) + carry, note))
-        return result
-
-
-def _warn(messages: list[str]) -> None:
-    for message in messages:
-        warnings.warn(message, UserWarning, stacklevel=3)
 
 
 def _within_bar(attacks: list[tuple[int, Note]], number: int) -> list[Note]:
@@ -293,17 +179,15 @@ class Bar(BaseModel):
 
     def expanded_notes(self) -> list[Note]:
         """Combine individual and chord notes when all attacks fit within this bar."""
-        messages: list[str] = []
-        attacks = self._expand(self.num, messages.append)
-        _warn(messages)
+        collector = WarningCollector()
+        attacks = self._expand(self.num, collector)
+        collector.emit()
         return _within_bar(attacks, self.num)
 
-    def _expand(
-        self, bar: int, report: Callable[[str], None]
-    ) -> list[tuple[int, Note]]:
+    def _expand(self, bar: int, collector: WarningCollector) -> list[tuple[int, Note]]:
         attacks = [(bar, note) for note in self.notes]
         for chord in self.chords:
-            attacks.extend(chord._expand(bar, report))
+            attacks.extend(_expand_chord(chord, bar, collector))
         return attacks
 
 
@@ -340,14 +224,17 @@ class Loop(BaseModel):
         self, *, on_warning: Callable[[str], None] | None = None
     ) -> list[tuple[int, Note]]:
         """Return (one-based bar, note) pairs in chronological order, including rolled attacks."""
-        messages: list[str] = []
-        report = messages.append if on_warning is None else on_warning
+        collector = WarningCollector()
+        attacks = self._expand(collector)
+        collector.emit(on_warning)
+        return attacks
+
+    def _expand(self, collector: WarningCollector) -> list[tuple[int, Note]]:
         attacks = []
         for number, bar in enumerate(
             (self.Bar_1, self.Bar_2, self.Bar_3, self.Bar_4), 1
         ):
-            attacks.extend(bar._expand(number, report))
-        _warn(messages)
+            attacks.extend(bar._expand(number, collector))
         return sorted(
             attacks,
             key=lambda item: (item[0], item[1].time.start_beat),

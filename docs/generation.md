@@ -79,12 +79,13 @@ For example, this C major seventh chord rolls upward one sixteenth at a
 time. All four voices stop together halfway through the bar.
 
 ```python
+from conductor_core.chords import ChordQuality
 from conductor_core.models import Bar, Chord, TimeInformation
 
 chord = Chord(
     root="C",
     octave=4,
-    quality="maj7",
+    quality=ChordQuality.MAJOR_SEVENTH,
     voicing="closed",
     performance="roll_up",
     spacing=1,
@@ -108,6 +109,11 @@ when all attacks start in the bar. For rolls that cross a bar line, use
 `loop.expanded_notes()`. It returns `(bar_number, note)` pairs in start order,
 with each start relative to its actual bar (1 through 4). MIDI export then
 applies the [same-pitch overlap rules](artifacts-and-audio.md#direct-midi-utilities).
+
+Expansion groups adjustments by category within each call. For instance,
+three rolls that need tighter spacing produce one warning with the three
+locations. Use `loop.expanded_notes(on_warning=messages.append)` with a list
+named `messages` to collect these strings instead of emitting Python warnings.
 
 ### Chord settings
 

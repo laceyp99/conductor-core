@@ -1,9 +1,12 @@
 """Chord voicing, performance, and single-track MIDI export."""
 
+import warnings
+
 import pytest
 from mido import MidiFile
 from pydantic import ValidationError
 
+from conductor_core.chords import ChordQuality
 from conductor_core.midi import loop_to_midi, midi_to_loop
 from conductor_core.models import Chord, Loop, Note
 from conductor_core.music import calculate_midi_number
@@ -29,6 +32,13 @@ def chord(**changes: object) -> Chord:
 
 def pitches(notes: list[Note]) -> list[int]:
     return [calculate_midi_number(note) for note in notes]
+
+
+@pytest.mark.parametrize("quality", ChordQuality)
+def test_every_quality_expands_from_its_wire_value(quality: ChordQuality):
+    notes = chord(quality=quality.value).expand()
+    assert len(notes) >= 2
+    assert pitches(notes)[0] == 60
 
 
 @pytest.mark.parametrize(
@@ -193,6 +203,47 @@ def test_midi_records_the_same_correction_as_bar_expansion(loop_factory):
     with pytest.warns(UserWarning, match="Bar 2.*-1 octave") as caught:
         loop.Bar_2.expanded_notes()
     assert loop_to_midi(MidiFile(), loop) == [str(caught[0].message)]
+
+
+def test_corrections_group_by_category_across_chords_and_bars(loop_factory):
+    loop = loop_factory(bars=[[], [], [], []])
+    for bar, start in [(loop.Bar_1, 1), (loop.Bar_1, 9), (loop.Bar_3, 5)]:
+        bar.chords.append(
+            chord(
+                voicing="drop_3",
+                performance="roll_up",
+                spacing=4,
+                time={"start_beat": start, "duration": 4},
+            )
+        )
+
+    with pytest.warns(UserWarning, match="^step 1") as caught:
+        loop.Bar_1.chords[0].expand()
+    assert len(caught) == 2
+    assert any("using closed" in str(w.message) for w in caught)
+    assert any("reduced spacing" in str(w.message) for w in caught)
+
+    locations = ["Bar 1, step 1", "Bar 1, step 9", "Bar 3, step 5"]
+
+    def grouped_messages(expand, count):
+        with pytest.warns(UserWarning, match="Bar 1, step 1") as caught:
+            expand()
+        messages = [str(w.message) for w in caught]
+        assert len(messages) == 2
+        assert any(f"Voicing fallbacks ({count})" in msg for msg in messages)
+        assert any(f"Spacing reductions ({count})" in msg for msg in messages)
+        for message in messages:
+            assert all(location in message for location in locations[:count])
+        return sorted(messages)
+
+    grouped_messages(loop.Bar_1.expanded_notes, 2)
+    expected = grouped_messages(loop.expanded_notes, 3)
+    reported: list[str] = []
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", UserWarning)
+        loop.expanded_notes(on_warning=reported.append)
+        exported = loop_to_midi(MidiFile(), loop)
+    assert sorted(reported) == expected == sorted(exported)
 
 
 def test_expansion_warnings_identify_the_caller_and_available_bar(loop_factory):

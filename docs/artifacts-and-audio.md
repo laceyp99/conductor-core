@@ -240,9 +240,10 @@ bar boundaries. Notes that touch without overlapping are unchanged. Simultaneous
 notes of the same pitch keep the highest velocity, then the longest duration;
 exact duplicates become one MIDI note. Different pitches remain independent.
 
-`loop_to_midi()` returns warnings for chord adjustments and one summary warning
-when overlap cleanup shortens or consolidates notes, with separate counts for
-each change. The engine includes these in the result's `warnings`.
+`loop_to_midi()` returns one warning per adjustment category. For example,
+shortened notes and consolidated duplicates get separate counts. Each
+dropped note gets its own warning with the bar, sixteenth step and reason.
+The engine includes these messages in the result's `warnings`.
 The source `Loop` and provider message history are
 unchanged. Original generated timings remain in `messages.json` for normal
 generations and in the shared batch message history for variations. No additional
