@@ -236,9 +236,6 @@ def test_google_request_normalizes_rate_limit_error(monkeypatch):
 
 
 def test_ollama_request_normalizes_authentication_error(monkeypatch):
-    class OllamaRequestError(Exception):
-        pass
-
     class OllamaResponseError(Exception):
         def __init__(self, status_code):
             self.status_code = status_code
@@ -251,9 +248,7 @@ def test_ollama_request_normalizes_authentication_error(monkeypatch):
     monkeypatch.setattr(
         ollama_api,
         "ollama",
-        SimpleNamespace(
-            RequestError=OllamaRequestError, ResponseError=OllamaResponseError
-        ),
+        SimpleNamespace(ResponseError=OllamaResponseError),
     )
     monkeypatch.setattr(ollama_api, "initialize_ollama_client", lambda **kwargs: client)
 

@@ -186,7 +186,6 @@ def initialize_ollama_client(
     """Initialize and return an Ollama client; the caller owns closing it."""
     if ollama is None:
         raise ImportError("Install conductor-core[ollama] to use Ollama models.")
-    assert httpx is not None
 
     client_args = {"host": _resolve_host(host_address)}
     if timeout is not None:
@@ -398,8 +397,6 @@ def loop_gen(
             **({"timeout": request_timeout} if request_timeout is not None else {}),
         )
     ) as client:
-        assert httpx is not None
-        assert ollama is not None
         loop_prompt = system_prompt or utils.get_loop_prompt()
         messages: list[ProviderMessage] = [
             {"role": "system", "content": loop_prompt},
@@ -451,8 +448,6 @@ def variations_gen(
             **({"timeout": request_timeout} if request_timeout is not None else {}),
         )
     ) as client:
-        assert httpx is not None
-        assert ollama is not None
         loop_prompt = system_prompt or utils.get_variation_prompt()
         messages: list[ProviderMessage] = [
             {"role": "system", "content": loop_prompt},
