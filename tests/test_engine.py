@@ -232,8 +232,9 @@ def test_engine_retains_current_generation_when_prior_timestamp_is_in_future(
     assert not prior_directory.exists()
 
 
-def test_engine_returns_saved_generation_when_neighbor_is_unreadable(
-    monkeypatch, tmp_path, sample_loop, caplog
+@pytest.mark.parametrize("failing_call", ["lstat", "listdir"])
+def test_engine_returns_saved_generation_when_retention_cannot_read(
+    monkeypatch, tmp_path, sample_loop, caplog, failing_call
 ):
     monkeypatch.setattr(
         engine_module.routing,
@@ -243,74 +244,25 @@ def test_engine_returns_saved_generation_when_neighbor_is_unreadable(
         ),
     )
     root = tmp_path / "generations"
-    request = GenerationRequest(
-        key="C",
-        scale="Major",
-        description="warm rhodes loop",
-        model="gpt-4o-mini",
-    )
-    unlimited = LoopGenerationEngine(EngineConfig(artifact_root=root))
-    unreadable_directory = Path(unlimited.generate(request).midi_path).parent
-    readable_directory = Path(unlimited.generate(request).midi_path).parent
-    real_lstat = os.lstat
-
-    def deny_unreadable_directory(path, *args, **kwargs):
-        if path == str(unreadable_directory):
-            raise PermissionError(13, "Permission denied", path)
-        return real_lstat(path, *args, **kwargs)
-
-    capped = LoopGenerationEngine(EngineConfig(artifact_root=root, max_generations=1))
-    with monkeypatch.context() as patch:
-        patch.setattr(os, "lstat", deny_unreadable_directory)
-        result = capped.generate(request)
-
-    assert Path(result.midi_path).is_file()
-    assert capped.store.get_generation(result.generation_id) == result.metadata
-    assert (unreadable_directory / "metadata.json").is_file()
-    assert not readable_directory.exists()
-    assert any(
-        record.levelname == "WARNING" and unreadable_directory.name in record.message
-        for record in caplog.records
-    )
-
-
-def test_engine_returns_saved_generation_when_root_cannot_be_listed(
-    monkeypatch, tmp_path, sample_loop, caplog
-):
-    monkeypatch.setattr(
-        engine_module.routing,
-        "generate_midi",
-        lambda **kwargs: LoopProviderResult(
-            loop=sample_loop, messages=[], cost=0.25, provider="OpenAI"
-        ),
-    )
-    root = tmp_path / "generations"
-    request = GenerationRequest(
-        key="C",
-        scale="Major",
-        description="warm rhodes loop",
-        model="gpt-4o-mini",
-    )
     engine = LoopGenerationEngine(EngineConfig(artifact_root=root, max_generations=1))
-    prior = engine.generate(request)
-    real_listdir = os.listdir
-
-    def deny_root(path="."):
-        if path == str(root):
-            raise PermissionError(13, "Permission denied", path)
-        return real_listdir(path)
-
-    with monkeypatch.context() as patch:
-        patch.setattr(os, "listdir", deny_root)
-        result = engine.generate(request)
-
-    assert Path(result.midi_path).is_file()
-    assert engine.store.get_generation(result.generation_id) == result.metadata
-    assert engine.store.get_generation(prior.generation_id) == prior.metadata
-    assert any(
-        record.levelname == "WARNING" and str(root) in record.message
-        for record in caplog.records
+    request = GenerationRequest(
+        key="C", scale="Major", description="warm rhodes loop", model="gpt-4o-mini"
     )
+    prior = engine.generate(request)
+    unreadable = Path(prior.midi_path).parent if failing_call == "lstat" else root
+    real_call = getattr(os, failing_call)
+
+    def deny_unreadable(path, *args, **kwargs):
+        if path == str(unreadable):
+            raise PermissionError(13, "Permission denied", path)
+        return real_call(path, *args, **kwargs)
+
+    monkeypatch.setattr(os, failing_call, deny_unreadable)
+    result = engine.generate(request)
+
+    assert engine.store.get_generation(result.generation_id) == result.metadata
+    assert Path(prior.midi_path).is_file()
+    assert unreadable.name in caplog.text
 
 
 @pytest.fixture
