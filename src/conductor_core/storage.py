@@ -297,7 +297,8 @@ def _get_generation_dir(gen_id: str, artifact_root: str | Path | None = None) ->
 
     root = Path(_resolve_artifact_root(artifact_root)).resolve()
     generation_name = f"gen_{gen_id}"
-    candidate = (root / generation_name).resolve()
+    # Before Python 3.13, Path.resolve() raises RuntimeError for a self-pointing link.
+    candidate = Path(os.path.realpath(root / generation_name))
     if candidate.parent != root or candidate.name != generation_name:
         raise ValueError("generation path must be a direct child of the artifact root")
 
@@ -1362,8 +1363,16 @@ def _load_retention_candidates(artifact_root: str | Path) -> list[_RetentionCand
     if not os.path.isdir(root):
         return []
 
+    # The new generation is already saved when retention runs, so a directory that
+    # cannot be read must not fail the request.
+    try:
+        items = os.listdir(root)
+    except OSError as exc:
+        logger.warning("Skipping retention; could not list %s: %s", root, exc)
+        return []
+
     candidates = []
-    for item in os.listdir(root):
+    for item in items:
         if not item.startswith("gen_"):
             continue
 
@@ -1371,8 +1380,10 @@ def _load_retention_candidates(artifact_root: str | Path) -> list[_RetentionCand
         try:
             workspace = _build_workspace(gen_id, root)
             directory_stat = os.lstat(workspace.directory)
-        except (FileNotFoundError, ValueError) as exc:
-            logger.warning("Skipping unsafe retention candidate %s: %s", item, exc)
+        except (OSError, ValueError) as exc:
+            logger.warning(
+                "Skipping uninspectable retention candidate %s: %s", item, exc
+            )
             continue
 
         reparse_point = getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0)

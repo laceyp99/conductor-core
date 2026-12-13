@@ -232,6 +232,48 @@ def test_engine_retains_current_generation_when_prior_timestamp_is_in_future(
     assert not prior_directory.exists()
 
 
+# A folder that cannot be checked is skipped, so retention still prunes the others.
+# A root that cannot be listed skips retention, so nothing is pruned.
+@pytest.mark.parametrize(
+    ("failing_call", "readable_kept"), [("lstat", False), ("listdir", True)]
+)
+def test_engine_returns_saved_generation_when_retention_cannot_read(
+    monkeypatch, tmp_path, sample_loop, caplog, failing_call, readable_kept
+):
+    monkeypatch.setattr(
+        engine_module.routing,
+        "generate_midi",
+        lambda **kwargs: LoopProviderResult(
+            loop=sample_loop, messages=[], cost=0.25, provider="OpenAI"
+        ),
+    )
+    root = tmp_path / "generations"
+    request = GenerationRequest(
+        key="C", scale="Major", description="warm rhodes loop", model="gpt-4o-mini"
+    )
+    unlimited = LoopGenerationEngine(EngineConfig(artifact_root=root))
+    unreadable_prior = unlimited.generate(request)
+    readable_prior = unlimited.generate(request)
+    unreadable = (
+        Path(unreadable_prior.midi_path).parent if failing_call == "lstat" else root
+    )
+    real_call = getattr(os, failing_call)
+
+    def deny_unreadable(path, *args, **kwargs):
+        if path == str(unreadable):
+            raise PermissionError(13, "Permission denied", path)
+        return real_call(path, *args, **kwargs)
+
+    engine = LoopGenerationEngine(EngineConfig(artifact_root=root, max_generations=1))
+    monkeypatch.setattr(os, failing_call, deny_unreadable)
+    result = engine.generate(request)
+
+    assert engine.store.get_generation(result.generation_id) == result.metadata
+    assert Path(unreadable_prior.midi_path).is_file()
+    assert Path(readable_prior.midi_path).is_file() == readable_kept
+    assert unreadable.name in caplog.text
+
+
 @pytest.fixture
 def generate_audio(monkeypatch, tmp_path, sample_loop):
     monkeypatch.setattr(
