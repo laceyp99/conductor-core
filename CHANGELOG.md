@@ -8,7 +8,7 @@ while its public API is still in initial development.
 
 ## [Unreleased]
 
-## [0.16.3] - 2026-12-12
+## [0.16.4] - 2026-12-12
 
 ### Fixed
 
@@ -19,6 +19,16 @@ while its public API is still in initial development.
 - An Ollama server that disconnects before finishing its reply now raises
   `ProviderConnectionError`, including during model discovery. Unreadable
   responses and malformed hosts raise `ProviderRequestError`.
+
+## [0.16.3] - 2026-12-12
+
+### Fixed
+
+- With `max_generations` set, a successfully saved generation no longer raises
+  when Core cannot list the artifact root or check an older generation folder.
+  Core logs a warning, skips what it cannot read, and returns the new result.
+- On Python 3.11 and 3.12, a `gen_*` link that points to itself no longer breaks
+  loading history or makes a successfully saved generation raise.
 
 ## [0.16.2] - 2026-12-11
 
