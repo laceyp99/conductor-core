@@ -2,7 +2,6 @@
 
 import json
 
-import pydantic
 import pytest
 
 pytest.importorskip("ollama")
@@ -14,6 +13,7 @@ from conductor_core.errors import (
     ProviderAuthenticationError,
     ProviderConnectionError,
     ProviderRequestError,
+    ProviderResponseError,
     ProviderTimeoutError,
 )
 from conductor_core.providers import ollama
@@ -196,7 +196,7 @@ def _server(failing_path=None, chat_content=LOOP_CONTENT):
         pytest.param(
             _server(chat_content="{}"),
             lambda: ollama.variations_gen("prompt", "local"),
-            pydantic.ValidationError,
+            ProviderResponseError,
             id="parse-error",
         ),
     ],

@@ -8,11 +8,14 @@ pytest.importorskip("google.genai")
 pytest.importorskip("ollama")
 pytest.importorskip("openai")
 
+import httpx
+
 from conductor_core import (
     EngineConfig,
     ProviderAuthenticationError,
     ProviderConnectionError,
     ProviderRateLimitError,
+    ProviderRequestError,
     ProviderTimeoutError,
 )
 from conductor_core.providers import anthropic as anthropic_api
@@ -206,6 +209,37 @@ def test_anthropic_stream_normalizes_timeout_error(monkeypatch, generation):
     client.close.assert_called_once_with()
 
 
+def test_google_request_treats_invalid_api_key_as_authentication_error(monkeypatch):
+    from google.genai import errors as genai_errors
+
+    original = genai_errors.ClientError(
+        400,
+        {
+            "error": {
+                "code": 400,
+                "message": "API key not valid. Please pass a valid API key.",
+                "status": "INVALID_ARGUMENT",
+                "details": [
+                    {
+                        "@type": "type.googleapis.com/google.rpc.ErrorInfo",
+                        "reason": "API_KEY_INVALID",
+                        "domain": "googleapis.com",
+                    }
+                ],
+            }
+        },
+    )
+    client = Mock()
+    client.models.generate_content.side_effect = original
+    monkeypatch.setattr(google_api, "initialize_gemini_client", lambda **kwargs: client)
+
+    with pytest.raises(ProviderAuthenticationError) as raised:
+        google_api.loop_gen("write a loop", "gemini-3.1-flash-lite")
+
+    assert raised.value.operation == "request"
+    assert raised.value.__cause__ is original
+
+
 def test_google_request_normalizes_rate_limit_error(monkeypatch):
     class GoogleAPIError(Exception):
         def __init__(self, code):
@@ -233,9 +267,6 @@ def test_google_request_normalizes_rate_limit_error(monkeypatch):
 
 
 def test_ollama_request_normalizes_authentication_error(monkeypatch):
-    class OllamaRequestError(Exception):
-        pass
-
     class OllamaResponseError(Exception):
         def __init__(self, status_code):
             self.status_code = status_code
@@ -248,9 +279,7 @@ def test_ollama_request_normalizes_authentication_error(monkeypatch):
     monkeypatch.setattr(
         ollama_api,
         "ollama",
-        SimpleNamespace(
-            RequestError=OllamaRequestError, ResponseError=OllamaResponseError
-        ),
+        SimpleNamespace(ResponseError=OllamaResponseError),
     )
     monkeypatch.setattr(ollama_api, "initialize_ollama_client", lambda **kwargs: client)
 
@@ -279,6 +308,38 @@ def test_ollama_request_normalizes_sdk_connection_error(monkeypatch):
     assert raised.value.provider == "Ollama"
     assert raised.value.operation == "request"
     assert raised.value.__cause__ is original
+
+
+@pytest.mark.parametrize("generator", ["loop_gen", "variations_gen"])
+@pytest.mark.parametrize(
+    ("original", "error_type"),
+    [
+        (httpx.RemoteProtocolError("server disconnected"), ProviderConnectionError),
+        (ValueError("unreadable response"), ProviderRequestError),
+    ],
+)
+def test_ollama_request_normalizes_unexpected_sdk_failure(
+    monkeypatch, generator, original, error_type
+):
+    client = Mock()
+    client.chat.side_effect = original
+    monkeypatch.setattr(ollama_api, "initialize_ollama_client", lambda **kwargs: client)
+
+    with pytest.raises(error_type) as raised:
+        getattr(ollama_api, generator)(
+            "write a loop", "llama3", model_capabilities={"extended_thinking": False}
+        )
+
+    assert raised.value.operation == "request"
+    assert raised.value.__cause__ is original
+
+
+def test_ollama_client_normalizes_malformed_host():
+    with pytest.raises(ProviderRequestError) as raised:
+        ollama_api.initialize_ollama_client("http://localhost:not-a-port")
+
+    assert raised.value.operation == "client initialization"
+    assert isinstance(raised.value.__cause__, ValueError)
 
 
 @pytest.mark.parametrize(
@@ -417,3 +478,17 @@ def test_initializers_omit_timeout_when_unset(
 
     assert "timeout" not in captured
     assert "http_options" not in captured
+
+
+@pytest.mark.parametrize("generator", ["loop_gen", "variations_gen"])
+def test_ollama_request_keeps_core_failures_unwrapped(monkeypatch, generator):
+    def broken_options(temp, num_ctx):
+        raise TypeError("core bug")
+
+    monkeypatch.setattr(ollama_api, "_chat_options", broken_options)
+    monkeypatch.setattr(ollama_api, "initialize_ollama_client", lambda **kwargs: Mock())
+
+    with pytest.raises(TypeError, match="core bug"):
+        getattr(ollama_api, generator)(
+            "write a loop", "llama3", model_capabilities={"extended_thinking": False}
+        )

@@ -8,7 +8,7 @@ while its public API is still in initial development.
 
 ## [Unreleased]
 
-## [0.17.0] - 2026-12-12
+## [0.18.0] - 2026-12-13
 
 ### Added
 
@@ -22,6 +22,44 @@ while its public API is still in initial development.
   entries in `bar.notes`.
   If you read `bar.notes` to count, display or analyze all notes, switch to
   `loop.expanded_notes()` to include chord tones.
+
+## [0.17.0] - 2026-12-12
+
+### Added
+
+- Added `ProviderResponseError`, a `ProviderRequestError` subclass for a
+  provider answer that Core cannot use. Its `operation` is `"response"`.
+
+### Changed
+
+- Model output that Core cannot use now raises `ProviderResponseError` for every
+  provider. This covers missing output and music that fails validation, such as
+  an unknown note name, with the validation error as the cause. These
+  previously raised `ValueError` or pydantic's `ValidationError`, so catch
+  `ProviderError` or `ProviderResponseError` instead.
+
+### Fixed
+
+- Unexpected Ollama failures during client setup and generation now raise a
+  `ProviderError` subclass with the original exception as the cause. They
+  previously escaped as raw `httpx`, JSON, or `ValueError` exceptions, so code
+  that caught those for Ollama should catch `ProviderError` instead.
+- An Ollama server that disconnects before finishing its reply now raises
+  `ProviderConnectionError`, including during model discovery. Unreadable
+  responses and malformed hosts raise `ProviderRequestError`.
+- An invalid or expired Google API key now raises `ProviderAuthenticationError`
+  instead of `ProviderRequestError`. Google reports these keys with status 400
+  rather than 401.
+
+## [0.16.3] - 2026-12-12
+
+### Fixed
+
+- With `max_generations` set, a successfully saved generation no longer raises
+  when Core cannot list the artifact root or check an older generation folder.
+  Core logs a warning, skips what it cannot read, and returns the new result.
+- On Python 3.11 and 3.12, a `gen_*` link that points to itself no longer breaks
+  loading history or makes a successfully saved generation raise.
 
 ## [0.16.2] - 2026-12-11
 

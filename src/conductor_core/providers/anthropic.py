@@ -28,9 +28,11 @@ from conductor_core.errors import (
     ProviderConnectionError,
     ProviderRateLimitError,
     ProviderRequestError,
+    ProviderResponseError,
     ProviderTimeoutError,
 )
 from conductor_core.provider_types import ProviderMessage
+from conductor_core.providers._output import validate_output
 from conductor_core.providers._reasoning import _resolve_discrete_effort
 from conductor_core.providers._variations import VariationCollection
 from conductor_core.variations import VariationUsage
@@ -300,14 +302,16 @@ def process_streaming_response(
                     calls = ", ".join(
                         f"{name} (block index {index})" for index, name in tool_calls
                     )
-                    raise ValueError(
-                        f"Anthropic response contains multiple tool calls: {calls}. "
-                        "Expected exactly one tool call."
+                    raise ProviderResponseError(
+                        "Anthropic",
+                        f"contains multiple tool calls: {calls}. "
+                        "Expected exactly one tool call.",
                     )
                 if expected_tool_name is not None and block.name != expected_tool_name:
-                    raise ValueError(
-                        f"Anthropic response called unexpected tool {block.name} "
-                        f"(block index {chunk.index}); expected {expected_tool_name}."
+                    raise ProviderResponseError(
+                        "Anthropic",
+                        f"called unexpected tool {block.name} "
+                        f"(block index {chunk.index}); expected {expected_tool_name}.",
                     )
                 active_tool_index = chunk.index
         elif chunk.type == "content_block_stop":
@@ -320,9 +324,10 @@ def process_streaming_response(
                 output["text"] += chunk.delta.text
             elif hasattr(chunk.delta, "partial_json"):
                 if active_tool_index is None or chunk.index != active_tool_index:
-                    raise ValueError(
-                        f"Anthropic tool JSON delta at block index {chunk.index} "
-                        "does not belong to an active tool call."
+                    raise ProviderResponseError(
+                        "Anthropic",
+                        f"tool JSON delta at block index {chunk.index} "
+                        "does not belong to an active tool call.",
                     )
                 output["loop"] += chunk.delta.partial_json
         elif chunk.type == "message_delta":
@@ -411,11 +416,12 @@ def loop_gen(
         finally:
             completion.close()
     if not output["loop"]:
-        raise ValueError(
-            f"Model {model} did not call the build_MIDI_loop tool. "
-            f"Response text: {output['text'][:200]}"
+        raise ProviderResponseError(
+            "Anthropic",
+            f"model {model} did not call the build_MIDI_loop tool. "
+            f"Response text: {output['text'][:200]}",
         )
-    loop = objects.Loop.model_validate_json(output["loop"])
+    loop = validate_output("Anthropic", objects.Loop, output["loop"])
 
     messages: list[ProviderMessage] = [
         {"role": "system", "content": loop_prompt},
@@ -502,8 +508,10 @@ def variations_gen(
         finally:
             completion.close()
     if not output["loop"]:
-        raise ValueError(f"Model {model} did not call the build_MIDI_variations tool.")
-    collection = VariationCollection.model_validate_json(output["loop"])
+        raise ProviderResponseError(
+            "Anthropic", f"model {model} did not call the build_MIDI_variations tool."
+        )
+    collection = validate_output("Anthropic", VariationCollection, output["loop"])
     messages: list[ProviderMessage] = [
         {"role": "system", "content": loop_prompt},
         {"role": "user", "content": prompt},

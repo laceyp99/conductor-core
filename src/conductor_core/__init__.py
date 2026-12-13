@@ -22,6 +22,7 @@ from conductor_core.errors import (
     ProviderError,
     ProviderRateLimitError,
     ProviderRequestError,
+    ProviderResponseError,
     ProviderTimeoutError,
 )
 from conductor_core.paths import (
@@ -76,6 +77,7 @@ __all__ = [
     "ProviderError",
     "ProviderRateLimitError",
     "ProviderRequestError",
+    "ProviderResponseError",
     "ProviderTimeoutError",
     "VariationBatchMetadata",
     "VariationBatchResult",

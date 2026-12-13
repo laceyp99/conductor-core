@@ -1,6 +1,7 @@
 import json
 import os
 import shutil
+import subprocess
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta, timezone
 from pathlib import Path
@@ -749,6 +750,30 @@ def test_store_rejects_generation_symlink_that_escapes_root(tmp_path):
         store.delete_generation("escape")
 
     assert (victim / "keep.txt").read_text(encoding="utf-8") == "keep"
+
+
+def test_self_pointing_generation_link_does_not_break_save_or_history(
+    tmp_path, monkeypatch
+):
+    root = tmp_path / "generations"
+    root.mkdir()
+    link = root / "gen_loop"
+    if os.name == "nt":
+        # Unlike directory symlinks, junctions need no Windows privilege.
+        subprocess.run(
+            ["cmd", "/c", "mklink", "/J", str(link), str(link)],
+            check=True,
+            capture_output=True,
+        )
+    else:
+        link.symlink_to(link, target_is_directory=True)
+    store = history.FilesystemArtifactStore(root, max_generations=1)
+
+    finalize_generation(store, "older", monkeypatch)
+    finalize_generation(store, "newer", monkeypatch)
+
+    assert [entry.id for entry in store.load_history()] == ["newer"]
+    assert {path.name for path in root.iterdir()} == {"gen_loop", "gen_newer"}
 
 
 def test_default_store_keeps_every_generation(tmp_path, monkeypatch):
