@@ -8,6 +8,18 @@ while its public API is still in initial development.
 
 ## [Unreleased]
 
+## [0.16.3] - 2026-12-12
+
+### Fixed
+
+- Unexpected Ollama failures during client setup and generation now raise a
+  `ProviderError` subclass with the original exception as the cause. They
+  previously escaped as raw `httpx`, JSON, or `ValueError` exceptions, so code
+  that caught those for Ollama should catch `ProviderError` instead.
+- An Ollama server that disconnects before finishing its reply now raises
+  `ProviderConnectionError`, including during model discovery. Unreadable
+  responses and malformed hosts raise `ProviderRequestError`.
+
 ## [0.16.2] - 2026-12-11
 
 ### Added

@@ -3,10 +3,10 @@
 from __future__ import annotations
 
 import os
-from collections.abc import Mapping
-from contextlib import closing
+from collections.abc import Iterator, Mapping
+from contextlib import closing, contextmanager
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, Literal, NoReturn
+from typing import TYPE_CHECKING, Any, Literal
 
 if TYPE_CHECKING:
     from ollama import ChatResponse, ShowResponse
@@ -74,14 +74,9 @@ def _get_thinking_metadata(
     if thinking is None:
         request_raw = getattr(client, "_request_raw", None)
         if callable(request_raw):
-            try:
+            with _ollama_errors(f"thinking metadata inspection for {model_name!r}"):
                 response = request_raw("POST", "/api/show", json={"model": model_name})
                 thinking = response.json().get("thinking")
-            # Not swallowed: _raise_ollama_error always re-raises.
-            except Exception as exc:  # noqa: BLE001
-                _raise_ollama_error(
-                    exc, f"thinking metadata inspection for {model_name!r}"
-                )
 
     if not isinstance(thinking, dict):
         return [], None
@@ -96,11 +91,8 @@ def _get_thinking_metadata(
 
 
 def _show_model(client: OllamaClient, model_name: str, host: str) -> ShowResponse:
-    try:
+    with _ollama_errors(f"capability inspection for {model_name!r} at {host}"):
         return client.show(model_name)
-    # Not swallowed: _raise_ollama_error always re-raises.
-    except Exception as exc:  # noqa: BLE001
-        _raise_ollama_error(exc, f"capability inspection for {model_name!r} at {host}")
 
 
 def _supports_completion(model_info: ShowResponse) -> bool:
@@ -120,15 +112,12 @@ def _get_model_capabilities(
     accepts_think_false = None
     if model_info is None:
         model_info = _show_model(client, model_name, host)
-    try:
+    with _ollama_errors(f"capability inspection for {model_name!r} at {host}"):
         capabilities = getattr(model_info, "capabilities", None) or []
         effort_options, accepts_think_false = _get_thinking_metadata(
             client, model_name, model_info
         )
         supports_thinking = "thinking" in capabilities or bool(effort_options)
-    # Not swallowed: _raise_ollama_error always re-raises.
-    except Exception as exc:  # noqa: BLE001
-        _raise_ollama_error(exc, f"capability inspection for {model_name!r} at {host}")
     if not supports_thinking:
         thinking_off = None
     elif accepts_think_false is False:
@@ -153,15 +142,15 @@ def _resolve_host(host_address: str | None = None) -> str:
     )
 
 
-def _ollama_error(exc: Exception, operation: str) -> ProviderError | ImportError:
-    """Normalize SDK failures while retaining already normalized errors and causes."""
-    if isinstance(exc, (ProviderError, ImportError)):
-        return exc
+def _ollama_error(exc: Exception, operation: str) -> ProviderError:
+    """Map an SDK failure to the matching Core provider error."""
     assert httpx is not None
     assert ollama is not None
     if isinstance(exc, httpx.TimeoutException):
         error = ProviderTimeoutError("Ollama", str(exc), operation=operation)
-    elif isinstance(exc, (httpx.NetworkError, ConnectionError)):
+    elif isinstance(
+        exc, (httpx.NetworkError, httpx.RemoteProtocolError, ConnectionError)
+    ):
         error = ProviderConnectionError("Ollama", str(exc), operation=operation)
     elif isinstance(exc, ollama.ResponseError):
         error = error_for_status(
@@ -176,15 +165,19 @@ def _ollama_error(exc: Exception, operation: str) -> ProviderError | ImportError
         )
     else:
         error = ProviderRequestError("Ollama", str(exc), operation=operation)
-    error.__cause__ = exc
     return error
 
 
-def _raise_ollama_error(exc: Exception, operation: str) -> NoReturn:
-    error = _ollama_error(exc, operation)
-    if error is exc:
-        raise error
-    raise error from exc
+@contextmanager
+def _ollama_errors(operation: str) -> Iterator[None]:
+    """Re-raise any failure inside the block as a Core provider error."""
+    try:
+        yield
+    except (ProviderError, ImportError):
+        # Already normalized, for example by a nested block.
+        raise
+    except Exception as exc:
+        raise _ollama_error(exc, operation) from exc
 
 
 def initialize_ollama_client(
@@ -198,16 +191,8 @@ def initialize_ollama_client(
     client_args = {"host": _resolve_host(host_address)}
     if timeout is not None:
         client_args["timeout"] = timeout
-    try:
+    with _ollama_errors("client initialization"):
         return ollama.Client(**client_args)
-    except (
-        httpx.TimeoutException,
-        httpx.NetworkError,
-        ConnectionError,
-        ollama.RequestError,
-        ollama.ResponseError,
-    ) as exc:
-        _raise_ollama_error(exc, "client initialization")
 
 
 def _inspect_model(
@@ -310,11 +295,8 @@ def _with_default_tag(model_name: str) -> str:
 
 def _list_models(client: OllamaClient) -> list[str]:
     """List named models, preserving the SDK failure and operation."""
-    try:
+    with _ollama_errors("model listing"):
         return [model.model for model in client.list().models if model.model]
-    # Not swallowed: _raise_ollama_error always re-raises.
-    except Exception as exc:  # noqa: BLE001
-        _raise_ollama_error(exc, "model listing")
 
 
 def get_model_list(
@@ -428,7 +410,7 @@ def loop_gen(
                 client, model, _resolve_host(host_address)
             )
         think = _thinking_option(model_capabilities, use_thinking, effort)
-        try:
+        with _ollama_errors("request"):
             completion = client.chat(
                 model=model,
                 messages=messages,
@@ -436,14 +418,6 @@ def loop_gen(
                 options=_chat_options(temp, num_ctx),
                 **({"think": think} if think is not None else {}),
             )
-        except (
-            httpx.TimeoutException,
-            httpx.NetworkError,
-            ConnectionError,
-            ollama.RequestError,
-            ollama.ResponseError,
-        ) as exc:
-            _raise_ollama_error(exc, "request")
     _raise_if_out_of_context(completion, model, num_ctx)
     message = getattr(completion, "message", None)
     content = getattr(message, "content", None)
@@ -489,7 +463,7 @@ def variations_gen(
                 client, model, _resolve_host(host_address)
             )
         think = _thinking_option(model_capabilities, use_thinking, effort)
-        try:
+        with _ollama_errors("request"):
             completion = client.chat(
                 model=model,
                 messages=messages,
@@ -497,14 +471,6 @@ def variations_gen(
                 options=_chat_options(temp, num_ctx),
                 **({"think": think} if think is not None else {}),
             )
-        except (
-            httpx.TimeoutException,
-            httpx.NetworkError,
-            ConnectionError,
-            ollama.RequestError,
-            ollama.ResponseError,
-        ) as exc:
-            _raise_ollama_error(exc, "request")
     _raise_if_out_of_context(completion, model, num_ctx)
     message = getattr(completion, "message", None)
     content = getattr(message, "content", None)

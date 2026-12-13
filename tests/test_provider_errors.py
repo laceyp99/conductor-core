@@ -8,11 +8,14 @@ pytest.importorskip("google.genai")
 pytest.importorskip("ollama")
 pytest.importorskip("openai")
 
+import httpx
+
 from conductor_core import (
     EngineConfig,
     ProviderAuthenticationError,
     ProviderConnectionError,
     ProviderRateLimitError,
+    ProviderRequestError,
     ProviderTimeoutError,
 )
 from conductor_core.providers import anthropic as anthropic_api
@@ -279,6 +282,38 @@ def test_ollama_request_normalizes_sdk_connection_error(monkeypatch):
     assert raised.value.provider == "Ollama"
     assert raised.value.operation == "request"
     assert raised.value.__cause__ is original
+
+
+@pytest.mark.parametrize("generator", ["loop_gen", "variations_gen"])
+@pytest.mark.parametrize(
+    ("original", "error_type"),
+    [
+        (httpx.RemoteProtocolError("server disconnected"), ProviderConnectionError),
+        (ValueError("unreadable response"), ProviderRequestError),
+    ],
+)
+def test_ollama_request_normalizes_unexpected_sdk_failure(
+    monkeypatch, generator, original, error_type
+):
+    client = Mock()
+    client.chat.side_effect = original
+    monkeypatch.setattr(ollama_api, "initialize_ollama_client", lambda **kwargs: client)
+
+    with pytest.raises(error_type) as raised:
+        getattr(ollama_api, generator)(
+            "write a loop", "llama3", model_capabilities={"extended_thinking": False}
+        )
+
+    assert raised.value.operation == "request"
+    assert raised.value.__cause__ is original
+
+
+def test_ollama_client_normalizes_malformed_host():
+    with pytest.raises(ProviderRequestError) as raised:
+        ollama_api.initialize_ollama_client("http://localhost:not-a-port")
+
+    assert raised.value.operation == "client initialization"
+    assert isinstance(raised.value.__cause__, ValueError)
 
 
 @pytest.mark.parametrize(
