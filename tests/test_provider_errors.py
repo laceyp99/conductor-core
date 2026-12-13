@@ -447,3 +447,17 @@ def test_initializers_omit_timeout_when_unset(
 
     assert "timeout" not in captured
     assert "http_options" not in captured
+
+
+@pytest.mark.parametrize("generator", ["loop_gen", "variations_gen"])
+def test_ollama_request_keeps_core_failures_unwrapped(monkeypatch, generator):
+    def broken_options(temp, num_ctx):
+        raise TypeError("core bug")
+
+    monkeypatch.setattr(ollama_api, "_chat_options", broken_options)
+    monkeypatch.setattr(ollama_api, "initialize_ollama_client", lambda **kwargs: Mock())
+
+    with pytest.raises(TypeError, match="core bug"):
+        getattr(ollama_api, generator)(
+            "write a loop", "llama3", model_capabilities={"extended_thinking": False}
+        )

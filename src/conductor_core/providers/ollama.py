@@ -407,12 +407,14 @@ def loop_gen(
                 client, model, _resolve_host(host_address)
             )
         think = _thinking_option(model_capabilities, use_thinking, effort)
+        response_format = objects.Loop.model_json_schema()
+        options = _chat_options(temp, num_ctx)
         with _ollama_errors("request"):
             completion = client.chat(
                 model=model,
                 messages=messages,
-                format=objects.Loop.model_json_schema(),
-                options=_chat_options(temp, num_ctx),
+                format=response_format,
+                options=options,
                 **({"think": think} if think is not None else {}),
             )
     _raise_if_out_of_context(completion, model, num_ctx)
@@ -458,12 +460,14 @@ def variations_gen(
                 client, model, _resolve_host(host_address)
             )
         think = _thinking_option(model_capabilities, use_thinking, effort)
+        response_format = VariationCollection.model_json_schema()
+        options = _chat_options(temp, num_ctx)
         with _ollama_errors("request"):
             completion = client.chat(
                 model=model,
                 messages=messages,
-                format=VariationCollection.model_json_schema(),
-                options=_chat_options(temp, num_ctx),
+                format=response_format,
+                options=options,
                 **({"think": think} if think is not None else {}),
             )
     _raise_if_out_of_context(completion, model, num_ctx)
