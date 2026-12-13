@@ -19,10 +19,12 @@ from conductor_core.errors import (
     ProviderContextLengthError,
     ProviderError,
     ProviderRequestError,
+    ProviderResponseError,
     ProviderTimeoutError,
     error_for_status,
 )
 from conductor_core.provider_types import ProviderMessage
+from conductor_core.providers._output import validate_output
 from conductor_core.providers._variations import VariationCollection
 from conductor_core.variations import VariationUsage
 
@@ -421,9 +423,9 @@ def loop_gen(
     message = getattr(completion, "message", None)
     content = getattr(message, "content", None)
     if not content:
-        raise ValueError("Ollama response did not include generated content.")
+        raise ProviderResponseError("Ollama", "did not include generated content.")
 
-    midi_loop = objects.Loop.model_validate_json(content)
+    midi_loop = validate_output("Ollama", objects.Loop, content)
     thinking = getattr(message, "thinking", None)
     if thinking:
         messages.append({"role": "assistant", "content": thinking})
@@ -474,8 +476,8 @@ def variations_gen(
     message = getattr(completion, "message", None)
     content = getattr(message, "content", None)
     if not content:
-        raise ValueError("Ollama response did not include generated content.")
-    collection = VariationCollection.model_validate_json(content)
+        raise ProviderResponseError("Ollama", "did not include generated content.")
+    collection = validate_output("Ollama", VariationCollection, content)
     thinking = getattr(message, "thinking", None)
     if thinking:
         messages.append({"role": "assistant", "content": thinking})

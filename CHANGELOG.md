@@ -8,7 +8,20 @@ while its public API is still in initial development.
 
 ## [Unreleased]
 
-## [0.16.4] - 2026-12-12
+## [0.17.0] - 2026-12-12
+
+### Added
+
+- Added `ProviderResponseError`, a `ProviderRequestError` subclass for a
+  provider answer that Core cannot use. Its `operation` is `"response"`.
+
+### Changed
+
+- Model output that Core cannot use now raises `ProviderResponseError` for every
+  provider. This covers missing output and music that fails validation, such as
+  an unknown note name, with the validation error as the cause. These
+  previously raised `ValueError` or pydantic's `ValidationError`, so catch
+  `ProviderError` or `ProviderResponseError` instead.
 
 ### Fixed
 

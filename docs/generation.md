@@ -225,7 +225,14 @@ context, or set `ollama_num_ctx` on the request. Core never chooses a context
 size itself: larger windows use more memory and can prevent a model from
 loading.
 
-Provider, parsing, and MIDI conversion errors are raised to the caller. Core
+When a provider answers but its output cannot be used, Core raises
+`ProviderResponseError`, a `ProviderRequestError` subclass with
+`operation="response"`. This covers a missing answer and music that fails
+validation, such as an unknown note name; the validation error is the
+`__cause__`. Models can return different output on another attempt, so a
+retry is reasonable. Core does not retry for you.
+
+Provider, response, and MIDI conversion errors are raised to the caller. Core
 removes an unfinished generation workspace when an error occurs after allocation.
 Callers should catch exceptions at their application boundary and decide how to
 display, retry, or log them.

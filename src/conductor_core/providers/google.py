@@ -20,10 +20,12 @@ from conductor_core import music as utils
 from conductor_core.errors import (
     ProviderAuthenticationError,
     ProviderConnectionError,
+    ProviderResponseError,
     ProviderTimeoutError,
     error_for_status,
 )
 from conductor_core.provider_types import ProviderMessage
+from conductor_core.providers._output import validate_output
 from conductor_core.providers._reasoning import _resolve_discrete_effort
 from conductor_core.providers._variations import VariationCollection
 from conductor_core.variations import VariationUsage
@@ -115,12 +117,14 @@ def process_output(response: GenerateContentResponse) -> tuple[str, str]:
     thinking_content = ""
     candidates = getattr(response, "candidates", None) or []
     if not candidates:
-        raise ValueError("Google response did not include any candidates.")
+        raise ProviderResponseError("Google", "did not include any candidates.")
 
     content = getattr(candidates[0], "content", None)
     parts = getattr(content, "parts", None) or []
     if not parts:
-        raise ValueError("Google response did not include generated content parts.")
+        raise ProviderResponseError(
+            "Google", "did not include generated content parts."
+        )
 
     for part in parts:
         text = getattr(part, "text", None)
@@ -131,7 +135,7 @@ def process_output(response: GenerateContentResponse) -> tuple[str, str]:
         else:
             final_result += text
     if not final_result:
-        raise ValueError("Google response did not include final loop content.")
+        raise ProviderResponseError("Google", "did not include final loop content.")
     return final_result, thinking_content
 
 
@@ -207,7 +211,7 @@ def loop_gen(
         ) as exc:
             _raise_google_error(exc, "request")
     content, thinking_content = process_output(response)
-    midi_loop = objects.Loop.model_validate_json(content)
+    midi_loop = validate_output("Google", objects.Loop, content)
 
     messages: list[ProviderMessage] = [
         {"role": "system", "content": loop_prompt},
@@ -288,7 +292,7 @@ def variations_gen(
         ) as exc:
             _raise_google_error(exc, "request")
     content, thinking_content = process_output(response)
-    collection = VariationCollection.model_validate_json(content)
+    collection = validate_output("Google", VariationCollection, content)
     messages: list[ProviderMessage] = [
         {"role": "system", "content": loop_prompt},
         {"role": "user", "content": prompt},

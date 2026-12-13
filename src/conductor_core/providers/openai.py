@@ -6,6 +6,7 @@ import os
 from contextlib import closing
 from typing import TYPE_CHECKING, NoReturn, NotRequired, cast
 
+from pydantic import ValidationError
 from typing_extensions import TypedDict
 
 if TYPE_CHECKING:
@@ -21,9 +22,11 @@ from conductor_core.errors import (
     ProviderConnectionError,
     ProviderRateLimitError,
     ProviderRequestError,
+    ProviderResponseError,
     ProviderTimeoutError,
 )
 from conductor_core.provider_types import ProviderMessage
+from conductor_core.providers._output import output_error, validate_output
 from conductor_core.providers._reasoning import _resolve_discrete_effort
 from conductor_core.providers._variations import VariationCollection
 from conductor_core.variations import VariationUsage
@@ -130,7 +133,7 @@ def calc_price(model: str, response: Response) -> float:
     model_info = utils.get_model_info()
     usage = response.usage
     if usage is None:
-        raise ValueError("OpenAI response did not report token usage.")
+        raise ProviderResponseError("OpenAI", "did not report token usage.")
     model_cost = model_info["models"]["OpenAI"][model]["cost"]
     input_tokens = max(0, usage.input_tokens or 0)
     output_tokens = max(0, usage.output_tokens or 0)
@@ -220,9 +223,12 @@ def loop_gen(
             APIError,
         ) as exc:
             _raise_openai_error(exc, "request")
+        except ValidationError as exc:
+            # The SDK validates the model's JSON against text_format.
+            raise output_error("OpenAI", objects.Loop, exc) from exc
 
     if response.output_parsed is None:
-        raise ValueError("OpenAI response did not include parsed loop content.")
+        raise ProviderResponseError("OpenAI", "did not include parsed loop content.")
 
     reasoning = extract_reasoning(response)
     if reasoning:
@@ -286,9 +292,14 @@ def variations_gen(
             APIError,
         ) as exc:
             _raise_openai_error(exc, "request")
+        except ValidationError as exc:
+            # The SDK validates the model's JSON against text_format.
+            raise output_error("OpenAI", VariationCollection, exc) from exc
     if response.output_parsed is None:
-        raise ValueError("OpenAI response did not include parsed variation content.")
-    collection = VariationCollection.model_validate(response.output_parsed)
+        raise ProviderResponseError(
+            "OpenAI", "did not include parsed variation content."
+        )
+    collection = validate_output("OpenAI", VariationCollection, response.output_parsed)
     reasoning = extract_reasoning(response)
     if reasoning:
         messages.append({"role": "assistant", "content": reasoning})
