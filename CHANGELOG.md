@@ -8,6 +8,34 @@ while its public API is still in initial development.
 
 ## [Unreleased]
 
+## [0.17.0] - 2026-12-12
+
+### Added
+
+- Added `ProviderResponseError`, a `ProviderRequestError` subclass for a
+  provider answer that Core cannot use. Its `operation` is `"response"`.
+
+### Changed
+
+- Model output that Core cannot use now raises `ProviderResponseError` for every
+  provider. This covers missing output and music that fails validation, such as
+  an unknown note name, with the validation error as the cause. These
+  previously raised `ValueError` or pydantic's `ValidationError`, so catch
+  `ProviderError` or `ProviderResponseError` instead.
+
+### Fixed
+
+- Unexpected Ollama failures during client setup and generation now raise a
+  `ProviderError` subclass with the original exception as the cause. They
+  previously escaped as raw `httpx`, JSON, or `ValueError` exceptions, so code
+  that caught those for Ollama should catch `ProviderError` instead.
+- An Ollama server that disconnects before finishing its reply now raises
+  `ProviderConnectionError`, including during model discovery. Unreadable
+  responses and malformed hosts raise `ProviderRequestError`.
+- An invalid or expired Google API key now raises `ProviderAuthenticationError`
+  instead of `ProviderRequestError`. Google reports these keys with status 400
+  rather than 401.
+
 ## [0.16.3] - 2026-12-12
 
 ### Fixed

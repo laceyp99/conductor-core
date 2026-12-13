@@ -69,8 +69,8 @@ retention must serialize requests sharing an artifact root.
 ## All-or-nothing validation
 
 The complete collection is parsed as typed `Loop` data before any artifact is
-created. If one sibling is malformed, validation raises and Core writes no
-generation workspace or variation manifest. Setup, credential, transport,
+created. If one sibling is malformed, Core raises `ProviderResponseError` and
+writes no generation workspace or variation manifest. Setup, credential, transport,
 service, and storage failures also raise; Core does not retry or synthesize
 fallback music.
 

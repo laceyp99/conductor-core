@@ -4,6 +4,7 @@ from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
+from pydantic import ValidationError
 from thinking_requests import capture_thinking_request
 
 pytest.importorskip("anthropic")
@@ -13,6 +14,7 @@ pytest.importorskip("openai")
 
 from conductor_core import models as objects
 from conductor_core import music, routing
+from conductor_core.errors import ProviderResponseError
 from conductor_core.providers import anthropic as claude_api
 from conductor_core.providers import google as gemini_api
 from conductor_core.providers import ollama as ollama_api
@@ -153,7 +155,7 @@ def test_claude_generation_rejects_multiple_tool_calls(
         claude_api, "initialize_anthropic_client", lambda **kwargs: client
     )
 
-    with pytest.raises(ValueError, match="multiple tool calls") as raised:
+    with pytest.raises(ProviderResponseError, match="multiple tool calls") as raised:
         getattr(claude_api, generation)("write music", "claude-sonnet-4-5")
 
     assert f"{tool_name} (block index 1)" in str(raised.value)
@@ -201,7 +203,7 @@ def test_claude_streaming_rejects_unexpected_tool_name(sample_loop):
     completion = _anthropic_tool_block(4, "other_tool", sample_loop.model_dump_json())
 
     with pytest.raises(
-        ValueError,
+        ProviderResponseError,
         match=r"unexpected tool other_tool \(block index 4\); expected build_MIDI_loop",
     ):
         claude_api.process_streaming_response(completion, "build_MIDI_loop")
@@ -221,7 +223,9 @@ def test_claude_streaming_rejects_json_outside_active_tool_block(state):
         )
     )
 
-    with pytest.raises(ValueError, match="does not belong to an active tool call"):
+    with pytest.raises(
+        ProviderResponseError, match="does not belong to an active tool call"
+    ):
         claude_api.process_streaming_response(completion, "build_MIDI_loop")
 
 
@@ -413,9 +417,7 @@ def test_claude_streaming_usage_keeps_baseline_when_delta_omits_fields():
 def test_gemini_process_output_rejects_empty_candidates():
     response = SimpleNamespace(candidates=[])
 
-    with pytest.raises(
-        ValueError, match="Google response did not include any candidates"
-    ):
+    with pytest.raises(ProviderResponseError, match="did not include any candidates"):
         gemini_api.process_output(response)
 
 
@@ -425,7 +427,7 @@ def test_gemini_process_output_rejects_missing_parts():
     )
 
     with pytest.raises(
-        ValueError, match="Google response did not include generated content parts"
+        ProviderResponseError, match="did not include generated content parts"
     ):
         gemini_api.process_output(response)
 
@@ -755,7 +757,7 @@ def test_ollama_loop_gen_rejects_missing_content(monkeypatch):
     monkeypatch.setattr(ollama_api.utils, "get_loop_prompt", lambda: "system prompt")
 
     with pytest.raises(
-        ValueError, match="Ollama response did not include generated content"
+        ProviderResponseError, match="did not include generated content"
     ):
         ollama_api.loop_gen(
             "write a loop", "llama3", model_capabilities={"extended_thinking": False}
@@ -846,3 +848,79 @@ def test_claude_loop_gen_returns_null_cost_without_usage(monkeypatch, sample_loo
     assert isinstance(midi_loop, objects.Loop)
     assert messages[-1] == {"role": "assistant", "content": payload}
     assert cost is None
+
+
+def _invalid_loop_json(loop):
+    data = loop.model_dump()
+    bar = next(name for name in data if name.startswith("Bar_"))
+    data[bar]["notes"][0]["pitch"] = "Bm"
+    return json.dumps(data)
+
+
+def _fake_openai(payload):
+    def parse(**kwargs):
+        # The SDK validates the JSON against text_format inside parse().
+        return objects.Loop.model_validate_json(payload)
+
+    return SimpleNamespace(close=Mock(), responses=SimpleNamespace(parse=parse))
+
+
+def _fake_gemini(payload):
+    part = SimpleNamespace(text=payload, thought=False)
+    response = SimpleNamespace(
+        candidates=[SimpleNamespace(content=SimpleNamespace(parts=[part]))],
+        usage_metadata=None,
+    )
+    return SimpleNamespace(
+        close=Mock(), models=SimpleNamespace(generate_content=lambda **kwargs: response)
+    )
+
+
+def _fake_claude(payload):
+    completion = _anthropic_completion(payload)
+    return SimpleNamespace(
+        close=Mock(), messages=SimpleNamespace(create=lambda **kwargs: completion)
+    )
+
+
+def _fake_ollama(payload):
+    completion = SimpleNamespace(message=SimpleNamespace(content=payload))
+    return SimpleNamespace(close=Mock(), chat=lambda **kwargs: completion)
+
+
+@pytest.mark.parametrize(
+    ("adapter", "initializer", "fake_client", "kwargs"),
+    [
+        (openai_api, "initialize_openai_client", _fake_openai, {"model": "gpt-5"}),
+        (
+            gemini_api,
+            "initialize_gemini_client",
+            _fake_gemini,
+            {"model": "gemini-3.8-flash", "use_thinking": False, "effort": "high"},
+        ),
+        (
+            claude_api,
+            "initialize_anthropic_client",
+            _fake_claude,
+            {"model": "claude-sonnet-4-5"},
+        ),
+        (
+            ollama_api,
+            "initialize_ollama_client",
+            _fake_ollama,
+            {"model": "llama3", "model_capabilities": {"extended_thinking": False}},
+        ),
+    ],
+    ids=["openai", "google", "anthropic", "ollama"],
+)
+def test_invalid_model_music_raises_response_error(
+    monkeypatch, sample_loop, adapter, initializer, fake_client, kwargs
+):
+    client = fake_client(_invalid_loop_json(sample_loop))
+    monkeypatch.setattr(adapter, initializer, lambda **_: client)
+
+    with pytest.raises(ProviderResponseError, match="not a valid Loop") as raised:
+        adapter.loop_gen("write a loop", **kwargs)
+
+    assert raised.value.operation == "response"
+    assert isinstance(raised.value.__cause__, ValidationError)
