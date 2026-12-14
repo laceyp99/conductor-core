@@ -195,6 +195,7 @@ THINKING_OFF_MODES = ("disabled", "lowest_effort")
 # standard "disabled" type. Add a value here before using it in metadata.
 THINKING_OFF_TYPES = ("between_tools",)
 
+# Batch history identifies the prompt revision independently of its filename.
 VARIATION_PROMPT_VERSION = "variation_gen_v2"
 
 
@@ -359,7 +360,7 @@ def get_variation_prompt() -> str:
     prompt_resource = (
         resources.files("conductor_core.resources")
         .joinpath("prompts")
-        .joinpath(f"{VARIATION_PROMPT_VERSION}.txt")
+        .joinpath("variation_gen.txt")
     )
     with prompt_resource.open("r", encoding="utf-8") as prompt_file:
         return prompt_file.read()
