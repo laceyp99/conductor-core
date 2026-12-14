@@ -15,7 +15,7 @@ def test_model_info_results_are_isolated_from_caller_mutations():
     second_model = second["models"]["Google"][model_name]
 
     assert "caller_only" not in second
-    assert second_model["cost"]["input"] == 0.75
+    assert second_model["cost"]["input"] == 1.50
     assert first is not second
     assert first["models"] is not second["models"]
     assert first_model is not second_model

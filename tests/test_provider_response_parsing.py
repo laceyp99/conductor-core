@@ -156,7 +156,7 @@ def test_claude_generation_rejects_multiple_tool_calls(
     )
 
     with pytest.raises(ProviderResponseError, match="multiple tool calls") as raised:
-        getattr(claude_api, generation)("write music", "claude-sonnet-4-5")
+        getattr(claude_api, generation)("write music", "claude-sonnet-4-6")
 
     assert f"{tool_name} (block index 1)" in str(raised.value)
     assert f"{tool_name} (block index 3)" in str(raised.value)
@@ -229,7 +229,7 @@ def test_claude_streaming_rejects_json_outside_active_tool_block(state):
         claude_api.process_streaming_response(completion, "build_MIDI_loop")
 
 
-_SONNET_45 = "claude-sonnet-4-5"
+_SONNET_46 = "claude-sonnet-4-6"
 
 
 def _usage(input_tokens, output_tokens, cache_creation, cache_read, ttl=None):
@@ -248,7 +248,7 @@ def _usage(input_tokens, output_tokens, cache_creation, cache_read, ttl=None):
     ("model", "usage", "expected_microdollars"),
     [
         pytest.param(
-            _SONNET_45, _usage(1000, 200, 300, 400), 7245, id="sonnet-4-5-cache"
+            _SONNET_46, _usage(1000, 200, 300, 400), 7245, id="sonnet-4-6-cache"
         ),
         pytest.param(
             "claude-sonnet-5-5",
@@ -257,38 +257,38 @@ def _usage(input_tokens, output_tokens, cache_creation, cache_read, ttl=None):
             id="sonnet-5-5-cache",
         ),
         pytest.param(
-            _SONNET_45,
+            _SONNET_46,
             _usage(1000, 200, 500, 400, ttl=(300, 200)),
             8445,
             id="ttl-specific-rates",
         ),
-        pytest.param(_SONNET_45, _usage(0, 0, 500, 0), 1875, id="omitted-ttl-counts"),
+        pytest.param(_SONNET_46, _usage(0, 0, 500, 0), 1875, id="omitted-ttl-counts"),
         pytest.param(
-            _SONNET_45,
+            _SONNET_46,
             _usage(0, 0, 500, 0, ttl=(100, 200)),
             2325,
             id="ttl-below-aggregate",
         ),
         pytest.param(
-            _SONNET_45,
+            _SONNET_46,
             _usage(0, 0, 500, 0, ttl=(400, 300)),
             2550,
             id="ttl-above-aggregate",
         ),
         pytest.param(
-            _SONNET_45,
+            _SONNET_46,
             _usage(0, 0, 500, 0, ttl=(-100, -200)),
             1875,
             id="negative-ttl-counts",
         ),
         pytest.param(
-            _SONNET_45,
+            _SONNET_46,
             _usage(0, 0, 500, 0, ttl=(None, None)),
             1875,
             id="null-ttl-counts",
         ),
         pytest.param(
-            _SONNET_45,
+            _SONNET_46,
             _usage(-100, -100, -100, -100, ttl=(50, 50)),
             0,
             id="negative-usage",
@@ -455,7 +455,7 @@ def test_claude_loop_gen_omits_cache_control_for_short_system_prompt(
 
     midi_loop, messages, cost = claude_api.loop_gen(
         "write a loop",
-        "claude-sonnet-4-5",
+        "claude-sonnet-4-6",
     )
 
     assert isinstance(midi_loop, objects.Loop)
@@ -484,7 +484,7 @@ def test_claude_loop_gen_adds_cache_control_for_large_system_prompt(
     monkeypatch.setattr(claude_api.utils, "get_loop_prompt", lambda: long_prompt)
     monkeypatch.setattr(claude_api.utils, "save_messages_to_json", _fail_save_messages)
 
-    claude_api.loop_gen("write a loop", "claude-sonnet-4-5")
+    claude_api.loop_gen("write a loop", "claude-sonnet-4-6")
 
     assert captured["system"][0]["cache_control"] == {"type": "ephemeral"}
 
@@ -641,7 +641,7 @@ def test_gemini_budget_thinking_uses_metadata_bounds(
 @pytest.mark.parametrize("use_thinking", [False, True, None])
 def test_claude_budget_thinking_respects_toggle(monkeypatch, use_thinking):
     request = capture_thinking_request(
-        "Anthropic", "claude-sonnet-4-5", "loop", monkeypatch, use_thinking=use_thinking
+        "Anthropic", "claude-haiku-4-5", "loop", monkeypatch, use_thinking=use_thinking
     )
     if use_thinking:
         assert request["thinking"] == {
@@ -731,7 +731,7 @@ def test_gemini_loop_gen_omits_unsupported_temperature(monkeypatch):
     [
         (openai_api, "initialize_openai_client", "gpt-4o-mini"),
         (gemini_api, "initialize_gemini_client", "gemini-3.8-flash"),
-        (claude_api, "initialize_anthropic_client", "claude-sonnet-4-5"),
+        (claude_api, "initialize_anthropic_client", "claude-sonnet-4-6"),
     ],
 )
 def test_provider_loop_gen_propagates_client_initialization_type_errors(
@@ -843,7 +843,7 @@ def test_claude_loop_gen_returns_null_cost_without_usage(monkeypatch, sample_loo
         claude_api, "initialize_anthropic_client", lambda api_key: fake_client
     )
 
-    midi_loop, messages, cost = claude_api.loop_gen("write a loop", "claude-sonnet-4-5")
+    midi_loop, messages, cost = claude_api.loop_gen("write a loop", "claude-sonnet-4-6")
 
     assert isinstance(midi_loop, objects.Loop)
     assert messages[-1] == {"role": "assistant", "content": payload}
@@ -891,7 +891,7 @@ def _fake_ollama(payload):
 @pytest.mark.parametrize(
     ("adapter", "initializer", "fake_client", "kwargs"),
     [
-        (openai_api, "initialize_openai_client", _fake_openai, {"model": "gpt-5"}),
+        (openai_api, "initialize_openai_client", _fake_openai, {"model": "gpt-5.5"}),
         (
             gemini_api,
             "initialize_gemini_client",
@@ -902,7 +902,7 @@ def _fake_ollama(payload):
             claude_api,
             "initialize_anthropic_client",
             _fake_claude,
-            {"model": "claude-sonnet-4-5"},
+            {"model": "claude-sonnet-4-6"},
         ),
         (
             ollama_api,

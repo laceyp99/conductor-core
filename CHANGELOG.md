@@ -27,6 +27,26 @@ while its public API is still in initial development.
 - New variation batches use the chord-aware `variation_gen_v2` prompt.
   Existing batch histories retain their original prompt labels.
 
+## [0.17.1] - 2026-12-13
+
+### Changed
+
+- Gemini 3.8 Flash and Gemini 3.6 Flash costs now use Google's prices from
+  2027-01-01: $1.50 input, $0.15 cached input, $1.00 per cache storage hour,
+  and $7.50 output per million tokens.
+
+### Fixed
+
+- Claude Sonnet 4.6 now allows up to 128,000 output tokens, up from 64,000.
+
+### Removed
+
+- Removed models that their providers have shut down or are rerouting:
+  `gpt-5`, `gpt-5-mini`, `gpt-5-nano`, `o4-mini`, `o3`, `o3-mini`, `o1`,
+  `gpt-4.1-nano`, `claude-sonnet-4-5`, and `gemini-4-argon`. Google now routes
+  `gemini-4-argon` requests to Gemini 4 Carbon and bills them at Carbon rates.
+  Use a current model from the same provider instead.
+
 ## [0.17.0] - 2026-12-12
 
 ### Added

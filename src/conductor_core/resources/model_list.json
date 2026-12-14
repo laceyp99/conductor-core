@@ -301,125 +301,6 @@
                     "RPD": null
                 }
             },
-            "gpt-5": {
-                "extended_thinking": true,
-                "thinking_off": "lowest_effort",
-                "temperature_supported": false,
-                "effort_options": ["minimal", "low", "medium", "high"],
-                "max_tokens": 128000,
-                "cost": {
-                    "input": 1.25,
-                    "cached input": 0.125,
-                    "output": 10.00
-                },
-                "rate_limits": {
-                    "RPM": 500,
-                    "TPM": 500000,
-                    "RPD": null
-                }
-            },
-            "gpt-5-mini": {
-                "extended_thinking": true,
-                "thinking_off": "lowest_effort",
-                "temperature_supported": false,
-                "effort_options": ["minimal", "low", "medium", "high"],
-                "max_tokens": 128000,
-                "cost": {
-                    "input": 0.25,
-                    "cached input": 0.025,
-                    "output": 2.00
-                },
-                "rate_limits": {
-                    "RPM": 500,
-                    "TPM": 500000,
-                    "RPD": null
-                }
-            },
-            "gpt-5-nano": {
-                "extended_thinking": true,
-                "thinking_off": "lowest_effort",
-                "temperature_supported": false,
-                "effort_options": ["minimal", "low", "medium", "high"],
-                "max_tokens": 128000,
-                "cost": {
-                    "input": 0.05,
-                    "cached input": 0.005,
-                    "output": 0.40
-                },
-                "rate_limits": {
-                    "RPM": 500,
-                    "TPM": 200000,
-                    "RPD": null
-                }
-            },
-            "o4-mini": {
-                "extended_thinking": true,
-                "thinking_off": "lowest_effort",
-                "temperature_supported": false,
-                "effort_options": ["low", "medium", "high"],
-                "max_tokens": 100000,
-                "cost": {
-                    "input": 1.10,
-                    "cached input": 0.275,
-                    "output": 4.40
-                },
-                "rate_limits": {
-                    "RPM": 1000,
-                    "TPM": 100000,
-                    "RPD": null
-                }
-            },
-            "o3": {
-                "extended_thinking": true,
-                "thinking_off": "lowest_effort",
-                "temperature_supported": false,
-                "effort_options": ["low", "medium", "high"],
-                "max_tokens": 100000,
-                "cost": {
-                    "input": 2.00,
-                    "cached input": 0.50,
-                    "output": 8.00
-                },
-                "rate_limits": {
-                    "RPM": 500,
-                    "TPM": 30000,
-                    "RPD": null
-                }
-            },
-            "o3-mini": {
-                "extended_thinking": true,
-                "thinking_off": "lowest_effort",
-                "temperature_supported": false,
-                "effort_options": ["low", "medium", "high"],
-                "max_tokens": 100000,
-                "cost": {
-                    "input": 1.10,
-                    "cached input": 0.55,
-                    "output": 4.40
-                },
-                "rate_limits": {
-                    "RPM": 1000,
-                    "TPM": 100000,
-                    "RPD": null
-                }
-            },
-            "o1": {
-                "extended_thinking": true,
-                "thinking_off": "lowest_effort",
-                "temperature_supported": false,
-                "effort_options": ["low", "medium", "high"],
-                "max_tokens": 100000,
-                "cost": {
-                    "input": 15.00,
-                    "cached input": 7.50,
-                    "output": 60.00
-                },
-                "rate_limits": {
-                    "RPM": 500,
-                    "TPM": 30000,
-                    "RPD": null
-                }
-            },
             "gpt-4.1": {
                 "extended_thinking": false,
                 "max_tokens": 32768,
@@ -445,20 +326,6 @@
                 "rate_limits": {
                     "RPM": 500,
                     "TPM": null,
-                    "RPD": null
-                }
-            },
-            "gpt-4.1-nano": {
-                "extended_thinking": false,
-                "max_tokens": 32768,
-                "cost": {
-                    "input": 0.10,
-                    "cached input": 0.025,
-                    "output": 0.40
-                },
-                "rate_limits": {
-                    "RPM": 500,
-                    "TPM": 10000,
                     "RPD": null
                 }
             },
@@ -707,7 +574,7 @@
                 "thinking_off": "disabled",
                 "thinking_fixed_temperature": 1.0,
                 "effort_options": ["low", "medium", "high"],
-                "max_tokens": 64000,
+                "max_tokens": 128000,
                 "cost": {
                     "input": 3.00,
                     "5m cache input": 3.75,
@@ -777,25 +644,6 @@
                     "TPM": 400000,
                     "RPD": null
                 }
-            },
-            "claude-sonnet-4-5":{
-                "extended_thinking": true,
-                "thinking_off": "disabled",
-                "thinking_fixed_temperature": 1.0,
-                "max_tokens": 64000,
-                "max_thinking_budget": 59000,
-                "cost": {
-                    "input": 3.00,
-                    "output": 15.00,
-                    "5m cache input": 3.75,
-                    "1h cache input": 6.00,
-                    "cache hits/refreshes": 0.30
-                },
-                "rate_limits": {
-                    "RPM": 1000,
-                    "TPM": 400000,
-                    "RPD": null
-                }
             }
         },
         "Google": {
@@ -837,25 +685,6 @@
                     "RPD": 1000
                 }
             },
-            "gemini-4-argon": {
-                "extended_thinking": true,
-                "thinking_off": "lowest_effort",
-                "effort_options": ["low", "medium", "high"],
-                "temperature_supported": false,
-                "max_tokens": 32768,
-                "cost": {
-                    "input": 4.00,
-                    "cache": {
-                        "text": 0.20
-                    },
-                    "output": 20.00
-                },
-                "rate_limits": {
-                    "RPM": 1000,
-                    "TPM": 2000000,
-                    "RPD": null
-                }
-            },
             "gemini-4-hydrogen": {
                 "extended_thinking": true,
                 "thinking_off": "lowest_effort",
@@ -882,12 +711,12 @@
                 "temperature_supported": false,
                 "max_tokens": 65536,
                 "cost": {
-                    "input": 0.75,
+                    "input": 1.50,
                     "cache": {
-                        "text": 0.075,
-                        "storage hour": 0.50
+                        "text": 0.15,
+                        "storage hour": 1.00
                     },
-                    "output": 3.75
+                    "output": 7.50
                 },
                 "rate_limits": {
                     "RPM": 1000,
@@ -901,12 +730,12 @@
                 "effort_options": ["minimal", "low", "medium", "high"],
                 "max_tokens": 65536,
                 "cost": {
-                    "input": 0.75,
+                    "input": 1.50,
                     "cache": {
-                        "text": 0.075,
-                        "storage hour": 0.50
+                        "text": 0.15,
+                        "storage hour": 1.00
                     },
-                    "output": 3.75
+                    "output": 7.50
                 },
                 "rate_limits": {
                     "RPM": 1000,
