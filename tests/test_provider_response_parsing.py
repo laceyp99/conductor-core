@@ -628,9 +628,24 @@ def test_gemini_disabled_thinking_uses_lowest_effort(monkeypatch):
 def test_gemini_budget_thinking_uses_metadata_bounds(
     monkeypatch, use_thinking, expected_budget
 ):
+    # No catalog Gemini model uses budget thinking now, so this one is made up.
+    model_info = {
+        "models": {
+            "Google": {
+                "gemini-budget-test": {
+                    "extended_thinking": True,
+                    "thinking_off": "disabled",
+                    "min_thinking_budget": 0,
+                    "max_thinking_budget": -1,
+                    "max_tokens": 65536,
+                }
+            }
+        }
+    }
+    monkeypatch.setattr(gemini_api.utils, "get_model_info", lambda: model_info)
     request = capture_thinking_request(
         "Google",
-        "gemini-2.5-flash-lite",
+        "gemini-budget-test",
         "loop",
         monkeypatch,
         use_thinking=use_thinking,

@@ -780,64 +780,6 @@
                     "TPM": 4000000,
                     "RPD": 150000
                 }
-            },
-            "gemini-3.1-pro-preview": {
-                "extended_thinking": true,
-                "thinking_off": "lowest_effort",
-                "effort_options": ["low", "medium", "high"],
-                "max_tokens": 65536,
-                "cost": {
-                    "input": 2.00,
-                    "cache": {
-                        "text": 0.20,
-                        "storage hour": 4.50
-                    },
-                    "output": 12.00
-                },
-                "rate_limits": {
-                    "RPM": 25,
-                    "TPM": 2000000,
-                    "RPD": 250
-                }
-            },
-            "gemini-3-flash-preview": {
-                "extended_thinking": true,
-                "thinking_off": "lowest_effort",
-                "effort_options": ["minimal", "low", "medium", "high"],
-                "max_tokens": 65536,
-                "cost": {
-                    "input": 0.50,
-                    "cache": {
-                        "text": 0.05,
-                        "storage hour": 1.00
-                    },
-                    "output": 3.00
-                },
-                "rate_limits": {
-                    "RPM": 1000,
-                    "TPM": 2000000,
-                    "RPD": 10000
-                }
-            },
-            "gemini-2.5-flash-lite": {
-                "extended_thinking": true,
-                "thinking_off": "disabled",
-                "min_thinking_budget": 0,
-                "max_thinking_budget": -1,
-                "max_tokens": 65536,
-                "cost": {
-                    "input": 0.10,
-                    "cache": {
-                        "text": 0.01,
-                        "storage hour": 1.00
-                    },
-                    "output": 0.40
-                },
-                "rate_limits": {
-                    "RPM": 4000,
-                    "TPM": 4000000,
-                    "RPD": 4000000
-                }
             }
         }
     }
