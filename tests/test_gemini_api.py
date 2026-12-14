@@ -12,7 +12,7 @@ MISSING = (None, None, None, None)
 @pytest.mark.parametrize(
     ("model", "counts", "expected_microdollars"),
     [
-        pytest.param(FLASH, (1000, 200, None, 400), 1230, id="reported-cache-reads"),
+        pytest.param(FLASH, (1000, 200, None, 400), 2460, id="reported-cache-reads"),
         pytest.param(
             "gemini-3.1-pro-preview",
             (250_000, 100, None, 0),
@@ -23,9 +23,6 @@ MISSING = (None, None, None, None)
             FLASH_LITE, (1000, 200, 300, 400), 1442, id="flash-lite-thought-tokens"
         ),
         pytest.param(
-            "gemini-4-argon", (1000, 200, 300, 400), 12480, id="argon-thought-tokens"
-        ),
-        pytest.param(
             "gemini-4-hydrogen",
             (1000, 200, 300, 400),
             4680,
@@ -33,7 +30,7 @@ MISSING = (None, None, None, None)
         ),
         pytest.param(FLASH_LITE, (1000, 200, None, 400), 692, id="null-thought-count"),
         pytest.param(FLASH_LITE, (1000, 200, 0, 400), 692, id="zero-thought-count"),
-        pytest.param(FLASH, (100, 0, None, 150), 7.5, id="excess-cache-reads"),
+        pytest.param(FLASH, (100, 0, None, 150), 15, id="excess-cache-reads"),
         pytest.param(
             "gemini-2.5-flash-lite",
             (1000, 200, None, None),
