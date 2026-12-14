@@ -92,7 +92,8 @@ generation workspaces contain `loop.mid`, optional `loop.mp3`, and
 `metadata.json`, but no duplicate `messages.json`.
 
 Prompt precedence is the request's `prompt_override`, then the shared
-`EngineConfig.prompt_override`, then the packaged `variation_gen_v1` prompt.
+`EngineConfig.prompt_override`, then the packaged `variation_gen.txt` prompt.
+Batch history records the packaged prompt's revision as `variation_gen_v2`.
 Either override replaces the complete variation system prompt and records
 `prompt_version="override"`.
 

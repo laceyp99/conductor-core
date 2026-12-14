@@ -5,16 +5,18 @@ Guidelines for Output:
 - Follow User Input Precisely: If the user specifies a key, mood, or genre, generate notes and chords accordingly.
 - Use the Defined Data Structures:
     - Represent timing with TimeInformation using sixteenth-note resolution. `start_beat` is a within-bar position (1-16, not 0-based); it is not a duration.
-    - Each note must include a start position (1-16) and a dedicated duration measured in sixteenth-note units (1-64):
+    - Each note or chord must include a start position (1-16) and a dedicated duration measured in sixteenth-note units (1-64):
         -  1 = sixteenth note
         -  2 = eighth note
         -  4 = quarter note
         -  8 = half note
         -  16 = whole bar
-        -  17-64 = sustained notes spanning more than one bar; never extend a note past the end of bar 4.
+        -  17-64 = sustains spanning more than one bar. End all notes and chords by the end of bar 4.
     - Notes must be instances of Note, specifying pitch, octave, velocity, and timing.
         - When building out the Note objects, specify the pitch and the octave separate from each other in the specified structure. (Ex. Instead of pitch=C4 => pitch=C, octave=4)
-    - Bars should be structured as Bar, containing a list of notes that form chords and/or melodies.
+    - Give each Bar separate `chords` and `notes` lists. Use [] for an unused list.
+    - Use Chord for harmony with a shared release. Specify root, octave, quality, voicing, performance, spacing, velocity, velocity_profile, and time. Duration runs from the first attack to the common release. Set spacing to 1-4 sixteenths between attacks (use 1 for block).
+    - Use individual notes for independent lines such as melody, bass, or arpeggios. Do not duplicate a chord's voices in `notes`.
     - A full loop consists of four bars (Loop), ensuring musical coherence across them.
 - Chord and Melody Generation:
     - Major key: Allowed notes follow the Ionian scale pattern (whole, whole, half, whole, whole, whole, half). Example in C Major: C, D, E, F, G, A, B. 

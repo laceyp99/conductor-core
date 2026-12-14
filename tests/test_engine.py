@@ -488,7 +488,7 @@ def test_engine_surfaces_warning_for_defensively_dropped_pitch(
     )
 
     assert result.warnings == [
-        "Dropped out-of-range MIDI note C12 (156); valid range is 0-127."
+        "Dropped out-of-range MIDI note C12 (156); valid range is 0-127 (bar 1, step 1)."
     ]
 
 

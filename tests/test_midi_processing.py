@@ -156,13 +156,12 @@ def test_loop_to_midi_consolidates_enharmonics_by_velocity_then_duration(
         for note in imported.Bar_1.notes
     ] == expected
     assert loop.model_dump() == original
-    assert len(warnings) == 1
+    expected_changes = ["consolidated 3"]
     if later_start is not None:
-        assert "shortened 1" in warnings[0].lower()
-    else:
-        assert "shortened" not in warnings[0].lower()
-    assert "consolidated 3" in warnings[0].lower()
-    assert "Original Loop unchanged" in warnings[0]
+        expected_changes.append("shortened 1")
+    for message, change in zip(sorted(warnings), expected_changes, strict=True):
+        assert message.lower().startswith(change)
+        assert "Original Loop unchanged" in message
 
 
 @pytest.mark.parametrize("second_pitch", ["C", "E"])
@@ -226,6 +225,30 @@ def test_loop_to_midi_clamps_out_of_range_velocity(loop_factory, note_factory):
     assert warnings == ["Clamped velocity for MIDI note C4 from 200 to 127."]
 
 
+def test_midi_groups_velocity_clamps_but_identifies_each_dropped_note(
+    loop_factory, note_factory
+):
+    loop = loop_factory(bars=[[], [], [], []])
+    for bar, start in [(loop.Bar_1, 3), (loop.Bar_3, 7)]:
+        bar.notes.extend(
+            [
+                note_factory(start_beat=start).model_copy(update={"velocity": 0}),
+                note_factory(pitch="E", start_beat=start).model_copy(
+                    update={"velocity": 200}
+                ),
+            ]
+        )
+
+    messages = loop_to_midi(MidiFile(), loop)
+
+    assert len(messages) == 3
+    dropped = [msg.lower() for msg in messages if "Dropped" in msg]
+    assert len(dropped) == 2
+    assert any("bar 1, step 3" in msg for msg in dropped)
+    assert any("bar 3, step 7" in msg for msg in dropped)
+    assert any("Velocity clamps (2)" in msg for msg in messages)
+
+
 @pytest.mark.parametrize(
     ("pitch", "octave", "midi_number"),
     [("C", -2, -12), ("C", 12, 156)],
@@ -256,9 +279,10 @@ def test_loop_to_midi_drops_out_of_range_pitch_pairs(
         ("note_on", 127, 0),
         ("note_off", 127, 480),
     ]
-    assert warnings == [
-        f"Dropped out-of-range MIDI note {pitch}{octave} ({midi_number}); valid range is 0-127."
-    ]
+    (message,) = warnings
+    assert f"Dropped out-of-range MIDI note {pitch}{octave} ({midi_number})" in message
+    assert "valid range is 0-127" in message
+    assert "bar 1, step 1" in message.lower()
 
 
 def test_loop_to_midi_drops_non_positive_velocity_pair(loop_factory, note_factory):
@@ -271,7 +295,9 @@ def test_loop_to_midi_drops_non_positive_velocity_pair(loop_factory, note_factor
     warnings = loop_to_midi(midi, loop)
 
     assert _note_events_with_absolute_times(midi) == []
-    assert warnings == ["Dropped MIDI note C4 with non-positive velocity 0."]
+    (message,) = warnings
+    assert "Dropped MIDI note C4 with non-positive velocity 0" in message
+    assert "bar 1, step 1" in message.lower()
 
 
 def test_loop_to_midi_drops_non_integer_note_number(loop_factory, note_factory):
@@ -282,7 +308,9 @@ def test_loop_to_midi_drops_non_integer_note_number(loop_factory, note_factory):
     warnings = loop_to_midi(midi, loop)
 
     assert _note_events_with_absolute_times(midi) == []
-    assert warnings == ["Dropped MIDI note C4.5 with invalid note number 66.0."]
+    (message,) = warnings
+    assert "Dropped MIDI note C4.5 with invalid note number 66.0" in message
+    assert "bar 1, step 1" in message.lower()
 
 
 def test_loop_to_midi_allows_notes_to_cross_early_bar_boundaries(

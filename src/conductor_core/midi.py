@@ -10,6 +10,7 @@ from mido import Message, MetaMessage, MidiFile, MidiTrack, merge_tracks
 
 from conductor_core import models as objects
 from conductor_core import music as utils
+from conductor_core._warnings import WarningCollector
 
 logger = logging.getLogger(__name__)
 
@@ -41,7 +42,7 @@ def loop_to_midi(midi: MidiFile, loop: objects.Loop) -> list[str]:
     then computes the delta times required by MIDI format before appending them to a new track.
     Same-pitch overlaps become single-channel retriggers. Simultaneous notes of
     the same pitch keep the highest velocity, then the longest duration. The
-    input loop is unchanged; returned warnings summarize overlap cleanup.
+    input loop is unchanged; returned warnings include chord adjustments and overlap cleanup.
 
     Args:
         midi (MidiFile): The MidiFile instance to which the track will be added.
@@ -57,9 +58,8 @@ def loop_to_midi(midi: MidiFile, loop: objects.Loop) -> list[str]:
         raise ValueError(
             "One or more bars in the loop object are None. Ensure all bars are initialized."
         )
-    complete_bars: list[objects.Bar] = [bar for bar in bars if bar is not None]
 
-    warnings = []
+    collector = WarningCollector()
 
     # Create a new track to hold the MIDI messages of the Loop
     track = MidiTrack()
@@ -71,82 +71,81 @@ def loop_to_midi(midi: MidiFile, loop: objects.Loop) -> list[str]:
     # One retained note per MIDI pitch and absolute start: (end tick, velocity).
     scheduled_notes: dict[tuple[int, int], tuple[int, int]] = {}
     consolidated = 0
-    # Iterate through each bar and its notes to schedule events.
-    for bar_index, bar in enumerate(complete_bars):
-        bar_offset = bar_index * bar_length
-        # Iterate through each note in the bar.
-        for note in bar.notes:
-            try:
-                note_num = utils.calculate_midi_number(note)
-            except (AttributeError, TypeError, ValueError) as exc:
-                warning = f"Dropped note with invalid pitch {getattr(note, 'pitch', None)!r}: {exc}"
-                logger.warning("[MIDI] %s", warning)
-                warnings.append(warning)
-                continue
 
-            if type(note_num) is not int:
-                warning = (
-                    f"Dropped MIDI note {note.pitch}{note.octave} with invalid "
-                    f"note number {note_num!r}."
-                )
-                logger.warning("[MIDI] %s", warning)
-                warnings.append(warning)
-                continue
-            if not 0 <= note_num <= 127:
-                warning = (
-                    f"Dropped out-of-range MIDI note {note.pitch}{note.octave} ({note_num}); "
-                    "valid range is 0-127."
-                )
-                logger.warning("[MIDI] %s", warning)
-                warnings.append(warning)
-                continue
+    for bar_number, note in loop._expand(collector):
+        bar_offset = (bar_number - 1) * bar_length
+        start_beat = note.time.start_beat
+        try:
+            note_num = utils.calculate_midi_number(note)
+        except (AttributeError, TypeError, ValueError) as exc:
+            warning = f"Dropped note with invalid pitch {getattr(note, 'pitch', None)!r}: {exc}"
+            collector.drop(warning, bar_number, start_beat)
+            continue
 
-            velocity = note.velocity
-            if type(velocity) is not int:
-                warning = (
-                    f"Dropped MIDI note {note.pitch}{note.octave} with invalid "
-                    f"velocity {velocity!r}."
-                )
-                logger.warning("[MIDI] %s", warning)
-                warnings.append(warning)
+        if type(note_num) is not int:
+            warning = (
+                f"Dropped MIDI note {note.pitch}{note.octave} with invalid "
+                f"note number {note_num!r}."
+            )
+            collector.drop(warning, bar_number, start_beat)
+            continue
+        if not 0 <= note_num <= 127:
+            warning = (
+                f"Dropped out-of-range MIDI note {note.pitch}{note.octave} ({note_num}); "
+                "valid range is 0-127."
+            )
+            collector.drop(warning, bar_number, start_beat)
+            continue
+
+        velocity = note.velocity
+        if type(velocity) is not int:
+            warning = (
+                f"Dropped MIDI note {note.pitch}{note.octave} with invalid "
+                f"velocity {velocity!r}."
+            )
+            collector.drop(warning, bar_number, start_beat)
+            continue
+        if velocity <= 0:
+            warning = (
+                f"Dropped MIDI note {note.pitch}{note.octave} with non-positive "
+                f"velocity {velocity}."
+            )
+            collector.drop(warning, bar_number, start_beat)
+            continue
+        if velocity > 127:
+            warning = (
+                f"Clamped velocity for MIDI note {note.pitch}{note.octave} "
+                f"from {velocity} to 127."
+            )
+            collector.record("Velocity clamps", warning)
+            velocity = 127
+
+        duration = note.time.duration
+
+        # Convert the note's time information to absolute ticks.
+        note_start_tick = bar_offset + (start_beat - 1) * ticks_per_sixteenth
+        # An edit after validation can push a rolled attack past the last bar.
+        if note_start_tick >= final_bar_ticks:
+            collector.drop(
+                f"Dropped MIDI note {note_num} starting at or beyond the four-bar loop boundary.",
+                bar_number,
+                start_beat,
+            )
+            continue
+        note_duration_ticks = duration * ticks_per_sixteenth
+        note_end_tick = note_start_tick + note_duration_ticks
+        if note_end_tick > final_bar_ticks:
+            warning = "Note output was clamped to the four-bar loop boundary."
+            collector.record("Duration clamps", warning)
+            note_end_tick = final_bar_ticks
+
+        note_key = (note_num, note_start_tick)
+        previous = scheduled_notes.get(note_key)
+        if previous is not None:
+            consolidated += 1
+            if (velocity, note_end_tick) <= (previous[1], previous[0]):
                 continue
-            if velocity <= 0:
-                warning = (
-                    f"Dropped MIDI note {note.pitch}{note.octave} with non-positive "
-                    f"velocity {velocity}."
-                )
-                logger.warning("[MIDI] %s", warning)
-                warnings.append(warning)
-                continue
-            if velocity > 127:
-                warning = (
-                    f"Clamped velocity for MIDI note {note.pitch}{note.octave} "
-                    f"from {velocity} to 127."
-                )
-                logger.warning("[MIDI] %s", warning)
-                warnings.append(warning)
-                velocity = 127
-
-            start_beat = note.time.start_beat
-            duration = note.time.duration
-
-            # Convert the note's time information to absolute ticks.
-            note_start_tick = bar_offset + (start_beat - 1) * ticks_per_sixteenth
-            note_duration_ticks = duration * ticks_per_sixteenth
-            note_end_tick = note_start_tick + note_duration_ticks
-            if note_end_tick > final_bar_ticks:
-                warning = "Note output was clamped to the four-bar loop boundary."
-                logger.warning("[MIDI] %s", warning)
-                warnings.append(warning)
-                note_end_tick = final_bar_ticks
-
-            note_key = (note_num, note_start_tick)
-            previous = scheduled_notes.get(note_key)
-            if previous is not None:
-                consolidated += 1
-                if (velocity, note_end_tick) <= (previous[1], previous[0]):
-                    continue
-            scheduled_notes[note_key] = (note_end_tick, velocity)
+        scheduled_notes[note_key] = (note_end_tick, velocity)
 
     # Sorting by pitch and start makes each note's next retrigger explicit,
     # including across bars and regardless of the input note order.
@@ -165,21 +164,16 @@ def loop_to_midi(midi: MidiFile, loop: objects.Loop) -> list[str]:
         events.append((note_start_tick, "note_on", note_num, velocity))
         events.append((note_end_tick, "note_off", note_num, velocity))
 
-    if shortened or consolidated:
-        changes = []
-        if shortened:
-            changes.append(
-                f"Shortened {shortened} note{'s' if shortened != 1 else ''} "
-                "for same-pitch retriggers."
-            )
-        if consolidated:
-            changes.append(
-                f"Consolidated {consolidated} simultaneous same-pitch "
-                f"note{'s' if consolidated != 1 else ''}."
-            )
-        warning = " ".join([*changes, "Original Loop unchanged."])
-        logger.warning("[MIDI] %s", warning)
-        warnings.append(warning)
+    if shortened:
+        collector.record(
+            "Retriggers",
+            f"Shortened {shortened} note{'s' if shortened != 1 else ''} for same-pitch retriggers. Original Loop unchanged.",
+        )
+    if consolidated:
+        collector.record(
+            "Duplicates",
+            f"Consolidated {consolidated} simultaneous same-pitch note{'s' if consolidated != 1 else ''}. Original Loop unchanged.",
+        )
 
     # Sort events by time; for equal timestamps, note_off is processed before note_on.
     events.sort(key=lambda ev: (ev[0], 0 if ev[1] == "note_off" else 1))
@@ -205,7 +199,10 @@ def loop_to_midi(midi: MidiFile, loop: objects.Loop) -> list[str]:
 
     # Append the track to the MIDI file.
     midi.tracks.append(track)
-    return warnings
+    messages = collector.messages()
+    for message in messages:
+        logger.warning("[MIDI] %s", message)
+    return messages
 
 
 def midi_to_loop(midi_filename: str | PathLike[str]) -> objects.Loop:

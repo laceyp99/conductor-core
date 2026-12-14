@@ -224,7 +224,7 @@ def test_generate_variations_persists_ordered_children_and_one_manifest(
     ("config_override", "request_override", "expected_prompt", "expected_version"),
     [
         ("config prompt", "request prompt", "request prompt", "override"),
-        (None, None, "packaged", "variation_gen_v1"),
+        (None, None, "packaged", "variation_gen_v2"),
     ],
     ids=["request-overrides-config", "packaged-default"],
 )

@@ -8,6 +8,25 @@ while its public API is still in initial development.
 
 ## [Unreleased]
 
+## [0.18.0] - 2026-12-13
+
+### Added
+
+- Loops and variations can now mix individual notes with chords, including
+  rolled chords, drop voicings, and velocity profiles.
+  Existing notes-only loops still load.
+
+### Changed
+
+- **Behavior change.** Chords in `bar.chords` no longer need individual
+  entries in `bar.notes`.
+  If you read `bar.notes` to count, display or analyze all notes, switch to
+  `loop.expanded_notes()` to include chord tones.
+- Expansion and MIDI export group warnings by adjustment category. Dropped
+  notes still get individual warnings with the bar, step and reason.
+- New variation batches use the chord-aware `variation_gen_v2` prompt.
+  Existing batch histories retain their original prompt labels.
+
 ## [0.17.1] - 2026-12-13
 
 ### Changed
