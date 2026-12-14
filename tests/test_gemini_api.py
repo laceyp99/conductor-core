@@ -14,9 +14,9 @@ MISSING = (None, None, None, None)
     [
         pytest.param(FLASH, (1000, 200, None, 400), 2460, id="reported-cache-reads"),
         pytest.param(
-            "gemini-3.1-pro-preview",
+            "gemini-4-neon",
             (250_000, 100, None, 0),
-            501_200,
+            751_500,
             id="above-legacy-threshold",
         ),
         pytest.param(
@@ -32,10 +32,10 @@ MISSING = (None, None, None, None)
         pytest.param(FLASH_LITE, (1000, 200, 0, 400), 692, id="zero-thought-count"),
         pytest.param(FLASH, (100, 0, None, 150), 15, id="excess-cache-reads"),
         pytest.param(
-            "gemini-2.5-flash-lite",
+            "gemini-3.1-flash-lite",
             (1000, 200, None, None),
-            180,
-            id="without-cache-pricing",
+            550,
+            id="null-cache-count",
         ),
         pytest.param(FLASH, MISSING, 0, id="flash-missing-counts"),
         pytest.param(FLASH_LITE, MISSING, 0, id="flash-lite-missing-counts"),

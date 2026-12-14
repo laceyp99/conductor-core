@@ -8,6 +8,16 @@ while its public API is still in initial development.
 
 ## [Unreleased]
 
+## [0.18.1] - 2026-12-13
+
+### Removed
+
+- Removed `gemini-3.1-pro-preview`, `gemini-3-flash-preview`, and
+  `gemini-2.5-flash-lite`. Core calls Google's `v1` API, which no longer
+  serves the two preview models and rejects the system instruction Core sends
+  to `gemini-2.5-flash-lite`, so every request to them failed.
+  Use a current Gemini model instead.
+
 ## [0.18.0] - 2026-12-13
 
 ### Added
