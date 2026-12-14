@@ -65,7 +65,7 @@ def test_generation_closes_owned_client(
         adapter, initialize, model = (
             anthropic,
             "initialize_anthropic_client",
-            "claude-sonnet-4-5",
+            "claude-sonnet-4-6",
         )
         client = sdk.Anthropic(api_key="unused")
         resource, method = client.messages, "create"

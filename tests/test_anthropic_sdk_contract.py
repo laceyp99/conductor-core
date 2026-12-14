@@ -37,7 +37,7 @@ def test_anthropic_generation_requires_completion_and_closes_sdk_resources(
                 "id": "msg-1",
                 "type": "message",
                 "role": "assistant",
-                "model": "claude-sonnet-4-5",
+                "model": "claude-sonnet-4-6",
                 "content": [],
                 "stop_reason": None,
                 "stop_sequence": None,
@@ -87,7 +87,7 @@ def test_anthropic_generation_requires_completion_and_closes_sdk_resources(
     try:
         generate = getattr(anthropic, generation)
         if stream_end == "complete":
-            result = generate("write music", "claude-sonnet-4-5")
+            result = generate("write music", "claude-sonnet-4-6")
             loop = result[0] if generation == "loop_gen" else result[0].variations[0]
             assert loop == sample_loop
             assert result[2] == pytest.approx(0.018105)
@@ -97,7 +97,7 @@ def test_anthropic_generation_requires_completion_and_closes_sdk_resources(
                 assert result[3].total_tokens == 2007
         else:
             with pytest.raises(ProviderConnectionError, match="message_stop") as raised:
-                generate("write music", "claude-sonnet-4-5")
+                generate("write music", "claude-sonnet-4-6")
             assert raised.value.provider == "Anthropic"
             assert raised.value.operation == "stream"
         assert response.is_closed

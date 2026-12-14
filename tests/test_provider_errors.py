@@ -200,7 +200,7 @@ def test_anthropic_stream_normalizes_timeout_error(monkeypatch, generation):
     )
 
     with pytest.raises(ProviderTimeoutError) as raised:
-        getattr(anthropic_api, generation)("write a loop", "claude-sonnet-4-5")
+        getattr(anthropic_api, generation)("write a loop", "claude-sonnet-4-6")
 
     assert raised.value.provider == "Anthropic"
     assert raised.value.operation == "stream"
