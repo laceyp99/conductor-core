@@ -10,6 +10,11 @@ while its public API is still in initial development.
 
 ## [0.19.0] - 2026-12-16
 
+### Added
+
+- Added `conductor_core.music.spell_triads()`, which returns the labelled triad on
+  each scale degree, such as `ii = E minor` in D major.
+
 ### Changed
 
 - The message sent to the model now lists the key's triads with their Roman
