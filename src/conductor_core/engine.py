@@ -43,11 +43,13 @@ _MAX_AUDIO_RENDER_WORKERS = 4
 
 
 def _user_prompt(request: GenerationRequest | VariationGenerationRequest) -> str:
-    """Build the provider message with the request's spelled scale notes."""
+    """Build the provider message with the key's spelled scale notes and triads."""
     notes = ", ".join(music.spell_scale(request.key, request.scale))
+    chords = ", ".join(music.spell_triads(request.key, request.scale))
     return (
         f"Key: {request.key} {request.scale}\n"
-        f"Scale notes: {notes}\n\n"
+        f"Scale notes: {notes}\n"
+        f"Chords: {chords}\n\n"
         f"{request.description}."
     )
 

@@ -115,6 +115,46 @@ def test_spell_scale_uses_readable_single_accidentals(root, mode, expected):
     assert utils.spell_scale(root, mode) == expected.split()
 
 
+@pytest.mark.parametrize(
+    ("root", "mode", "expected"),
+    [
+        (
+            "D",
+            "Major",
+            "I = D major, ii = E minor, iii = F# minor, IV = G major, "
+            "V = A major, vi = B minor, vii = C# dim",
+        ),
+        (
+            "Bb",
+            "minor",
+            "i = Bb minor, ii = C dim, III = Db major, iv = Eb minor, "
+            "v = F minor, VI = Gb major, VII = Ab major",
+        ),
+        (
+            "A",
+            "harmonic minor",
+            "i = A minor, ii = B dim, III = C aug, iv = D minor, "
+            "V = E major, VI = F major, vii = G# dim",
+        ),
+        (
+            "A",
+            "melodic minor",
+            "i = A minor, ii = B minor, III = C aug, IV = D major, "
+            "V = E major, vi = F# dim, vii = G# dim",
+        ),
+        # Roots reuse spell_scale's single-accidental fallback.
+        (
+            "D#",
+            "major",
+            "I = D# major, ii = F minor, iii = G minor, IV = G# major, "
+            "V = A# major, vi = C minor, vii = D dim",
+        ),
+    ],
+)
+def test_spell_triads_labels_each_degree(root, mode, expected):
+    assert ", ".join(utils.spell_triads(root, mode)) == expected
+
+
 def test_spell_scale_never_needs_double_accidentals_for_accepted_keys():
     for root in (note for names in utils.ENHARMONIC_NOTE_NAMES for note in names):
         for mode, intervals in utils.SCALE_INTERVALS.items():

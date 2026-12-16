@@ -8,6 +8,7 @@ from typing import Any, NotRequired, cast
 from pydantic import JsonValue
 from typing_extensions import TypedDict
 
+from conductor_core.chords import ChordQuality
 from conductor_core.models import Note
 
 
@@ -532,6 +533,43 @@ def spell_scale(root: str, scale_mode: str) -> list[str]:
             return spelled
 
     return [names[(root_pc + interval) % 12] for interval in intervals]
+
+
+_NUMERALS = ("I", "II", "III", "IV", "V", "VI", "VII")
+# Semitones from a triad's root to its third and fifth
+_TRIAD_QUALITIES = {
+    (4, 7): ChordQuality.MAJOR,
+    (3, 7): ChordQuality.MINOR,
+    (3, 6): ChordQuality.DIMINISHED,
+    (4, 8): ChordQuality.AUGMENTED,
+}
+
+
+def spell_triads(root: str, scale_mode: str) -> list[str]:
+    """Return each scale degree's triad as ``"<numeral> = <root> <quality>"``.
+
+    Triads stack scale thirds (D major: I = D major, ii = E minor, ...).
+    Numerals are uppercase for major and augmented triads and lowercase for
+    minor and diminished ones. Root names come from ``spell_scale``.
+
+    Args:
+        root (str): A note name accepted by ``GenerationRequest.key``.
+        scale_mode (str): A ``SCALE_INTERVALS`` mode, matched case-insensitively.
+
+    Raises:
+        ValueError: If the root or mode is invalid.
+    """
+    notes = spell_scale(root, scale_mode)
+    intervals = SCALE_INTERVALS[scale_mode.lower()]
+    triads = []
+    for degree, (numeral, note) in enumerate(zip(_NUMERALS, notes, strict=True)):
+        third, fifth = (
+            (intervals[(degree + step) % 7] - intervals[degree]) % 12 for step in (2, 4)
+        )
+        quality = _TRIAD_QUALITIES[third, fifth]
+        label = numeral if third == 4 else numeral.lower()
+        triads.append(f"{label} = {note} {quality}")
+    return triads
 
 
 def calculate_midi_number(note: Note) -> int:
