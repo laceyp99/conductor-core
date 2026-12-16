@@ -173,7 +173,11 @@ def test_engine_generates_persisted_artifacts_with_mocked_provider(
     ) == [{"role": "user", "content": "prompt"}]
     assert captured["model_choice"] == "gpt-4o-mini"
     assert captured["prompt"] == (
-        "Key: C Major\nScale notes: C, D, E, F, G, A, B\n\nwarm rhodes loop."
+        "Key: C Major\n"
+        "Scale notes: C, D, E, F, G, A, B\n"
+        "Chords: I = C major, ii = D minor, iii = E minor, IV = F major, "
+        "V = G major, vi = A minor, vii = B dim\n\n"
+        "warm rhodes loop."
     )
     assert captured["provider_credentials"].openai_api_key == "openai-key"
     assert captured["request_timeout"] == 2.5

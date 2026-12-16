@@ -37,19 +37,26 @@ flowchart LR
 | `ollama_num_ctx` | Positive integer context window size sent to Ollama as `num_ctx`, or `None` to keep Ollama's server or model default. Ignored, with a warning, for cloud models. Also available on `VariationGenerationRequest`. |
 
 Core sends the model a message built from `key`, `scale`, and `description`,
-with the scale's notes listed for reference:
+with the scale's notes and triads listed for reference:
 
 ```text
 Key: D major
 Scale notes: D, E, F#, G, A, B, C#
+Chords: I = D major, ii = E minor, iii = F# minor, IV = G major, V = A major, vi = B minor, vii = C# dim
 
 lofi chords with a lazy melody.
 ```
 
 Each scale degree gets its own letter. Keys that would need double sharps or
 flats, such as `D#` major, are listed with single accidentals instead:
-sharps for sharp roots and flats for flat roots. Saved history keeps only the
-original `description` as the prompt.
+sharps for sharp roots and flats for flat roots.
+
+The `Chords` line gives the triad on each scale degree so the model can look up
+Roman numerals in `description`. Uppercase numerals are major or augmented;
+lowercase numerals are minor or diminished. Chord roots use the same spelling as
+the scale notes.
+
+Saved history keeps only the original `description` as the prompt.
 
 ### Input Validation
 `GenerationRequest` validates provider-independent structure when constructed.

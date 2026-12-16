@@ -10,13 +10,13 @@ FluidSynth and FFmpeg installed separately.
 === "uv"
 
     ```powershell
-    uv add "conductor-core[providers] @ git+https://github.com/laceyp99/conductor-core.git@v0.18.1"
+    uv add "conductor-core[providers] @ git+https://github.com/laceyp99/conductor-core.git@v0.19.0"
     ```
 
 === "pip"
 
     ```powershell
-    python -m pip install "conductor-core[providers] @ git+https://github.com/laceyp99/conductor-core.git@v0.18.1"
+    python -m pip install "conductor-core[providers] @ git+https://github.com/laceyp99/conductor-core.git@v0.19.0"
     ```
 
 Provider extras are `openai`, `anthropic`, `google`, and `ollama`. 
