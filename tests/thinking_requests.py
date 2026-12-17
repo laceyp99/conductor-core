@@ -38,6 +38,13 @@ def capture_thinking_request(provider, model, generation, monkeypatch, **options
 
         initialize = "initialize_openai_client"
         send = client.responses.parse
+    elif provider == "OpenRouter":
+        pytest.importorskip("openai")
+        from conductor_core.providers import openrouter as adapter
+
+        initialize = "initialize_openrouter_client"
+        send = client.responses.parse
+        options.setdefault("api_key", "router-key")
     else:
         raise ValueError(f"Unknown thinking model provider {provider!r}")
 

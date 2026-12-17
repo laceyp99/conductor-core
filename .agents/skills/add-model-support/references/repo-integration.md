@@ -8,6 +8,7 @@ Use these notes to keep edits aligned with Conductor Core and its current suite 
 - `src/conductor_core/providers/openai.py`: OpenAI request construction, parsing, and cost calculation.
 - `src/conductor_core/providers/anthropic.py`: Anthropic request construction, parsing, and reasoning behavior.
 - `src/conductor_core/providers/google.py`: Google request construction, parsing, and reasoning behavior.
+- `src/conductor_core/providers/openrouter.py`: OpenRouter requests through the OpenAI SDK; cost comes from OpenRouter's response, so its registry `cost` is informational.
 - `src/conductor_core/providers/ollama.py`: local-model discovery and request behavior; usually reference-only for announced cloud models.
 - `src/conductor_core/routing.py`: central provider routing; change only when an existing-provider model exposes a real routing assumption.
 - `tests/`: Core registry, provider, routing, and response-parsing coverage.
@@ -73,6 +74,23 @@ Offline tests check these fields against the request each adapter builds
   caller-selected temperature; adapters then omit it. Omit the field otherwise.
 - Set `thinking_fixed_temperature` when the provider requires a fixed
   temperature while thinking is enabled; omit it otherwise.
+
+### OpenRouter models
+
+OpenRouter entries are keyed by OpenRouter's model ID, such as
+`deepseek/deepseek-v4.1-flash-1214`. Its public catalog
+(`https://openrouter.ai/api/v1/models`) supplies prices, `max_tokens`
+(`top_provider.max_completion_tokens`), structured output support, and
+reasoning hints. Only add models that list `structured_outputs`.
+
+Treat the catalog's `reasoning.supported_efforts` as a starting point, not a
+source of truth; it has listed wrong efforts before. Confirm each model with a
+live request at every effort, with thinking off, and with a temperature,
+after the developer approves the cost. Prefer the efforts the model's own host
+accepts, such as those named in its error message.
+
+OpenRouter documents no request limits for paid models, so its `rate_limits`
+are all `null`.
 
 ## Provider Module Checks
 

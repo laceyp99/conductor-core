@@ -42,9 +42,9 @@ class BlockProviderSDKs(importlib.abc.MetaPathFinder):
 
 sys.meta_path.insert(0, BlockProviderSDKs())
 import conductor_core
-from conductor_core.providers import anthropic, google, ollama, openai
+from conductor_core.providers import anthropic, google, ollama, openai, openrouter
 for provider, extra in ((anthropic, 'anthropic'), (google, 'google'),
-                        (ollama, 'ollama'), (openai, 'openai')):
+                        (ollama, 'ollama'), (openai, 'openai'), (openrouter, 'openai')):
     for generate in (provider.loop_gen, provider.variations_gen):
         try:
             generate(prompt='melody', model='unavailable')

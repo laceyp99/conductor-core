@@ -35,6 +35,7 @@ class ProviderCredentials:
     anthropic_api_key: str | None = None
     google_api_key: str | None = None
     ollama_host: str | None = None
+    openrouter_api_key: str | None = None
 
 
 @dataclass(frozen=True)

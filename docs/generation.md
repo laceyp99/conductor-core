@@ -262,11 +262,40 @@ successful server response omits the optional `thinking` field, Core retains
 boolean thinking controls when the model advertises thinking support. If the
 metadata request fails, Core reports an inspection error.
 
+### OpenRouter models
+
+[OpenRouter](https://openrouter.ai) gives access to models from many labs with
+one API key. Core packages a tested selection from Alibaba (Qwen), DeepSeek,
+Moonshot (Kimi), Z.ai (GLM), MiniMax, xAI (Grok), and NVIDIA (Nemotron),
+listed under `OpenRouter` in the model metadata. Use
+OpenRouter's model ID as `model`:
+
+```python
+request = GenerationRequest(
+    key="C",
+    scale="minor",
+    description="dusty lo-fi chords",
+    model="deepseek/deepseek-v4.1-flash-1214",
+)
+```
+
+These models use the same `extended_thinking`, `effort_options`,
+`thinking_off`, and `temperature_supported` fields as other packaged models,
+and an unlisted model or effort raises `ValueError` before any request.
+
+- **Hosts:** each OpenRouter model can be served by several companies. Core sets
+  `require_parameters`, which skips hosts that do not support every setting in
+  the request. If none qualify, OpenRouter rejects the request.
+- **Cost:** `result.cost` is the amount OpenRouter reports for the request. The
+  packaged `cost` rates are for display; some models charge more at busy hours.
+- **Rate limits:** OpenRouter documents no request limits for paid models, so
+  their `rate_limits` values are `null`.
+
 ## Rate-limit metadata
 
 Packaged cloud models expose `RPM`, `TPM`, and `RPD`. `RPM` is a conservative
-positive-integer baseline for the lowest generally supported account tier.
-`TPM` and `RPD` are positive integers when a comparable baseline is recorded
+baseline for the lowest generally supported account tier, or `null` for
+OpenRouter models. `TPM` and `RPD` are positive integers when a comparable baseline is recorded
 and `null` when unknown, unlimited, or not consistently representable. Metadata
 alone does not distinguish unknown from unlimited; consumers should verify
 active account quotas before scheduling requests. See Google's

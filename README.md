@@ -9,7 +9,7 @@ evaluation dependencies into the process.
 
 Core provides:
 
-- routing and response parsing for OpenAI, Anthropic, Google, and Ollama;
+- routing and response parsing for OpenAI, Anthropic, Google, Ollama, and OpenRouter;
 - validated four-bar music models and prompt assembly;
 - model capability metadata;
 - loop-to-MIDI and MIDI-to-loop conversion;
@@ -27,7 +27,7 @@ all hosted and local model providers, a provider name such as `google` for one
 provider. Audio previews need FluidSynth and FFmpeg installed separately.
 
 ```powershell
-uv add "conductor-core[providers] @ git+https://github.com/laceyp99/conductor-core.git@v0.19.0"
+uv add "conductor-core[providers] @ git+https://github.com/laceyp99/conductor-core.git@v0.20.0"
 ```
 
 ## Generate a loop

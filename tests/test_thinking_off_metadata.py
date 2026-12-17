@@ -10,6 +10,9 @@ def _reasoning_disabled(provider, model_config, request):
     """Return whether a request uses the provider's official no-reasoning mode."""
     if provider == "OpenAI":
         return request["reasoning"]["effort"] == "none"
+    if provider == "OpenRouter":
+        reasoning = request["extra_body"]["reasoning"]
+        return reasoning.get("effort") == "none" or reasoning == {"enabled": False}
     if provider == "Anthropic":
         thinking = request.get("thinking", {"type": "disabled"})
         # Claude Sonnet 5.5 rejects "disabled"; "between_tools" is its off switch.
@@ -25,6 +28,8 @@ def _lowest_effort(provider, model_config, request):
     effort_options = model_config.get("effort_options") or []
     if provider == "OpenAI":
         return request["reasoning"]["effort"] == effort_options[0]
+    if provider == "OpenRouter":
+        return request["extra_body"]["reasoning"]["effort"] == effort_options[0]
     if provider == "Anthropic":
         return request["output_config"] == {"effort": effort_options[0]}
     thinking_config = request["config"]["thinking_config"]

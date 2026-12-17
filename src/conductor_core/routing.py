@@ -75,6 +75,7 @@ _CLOUD_ADAPTER_MODULES = {
     "OpenAI": "conductor_core.providers.openai",
     "Google": "conductor_core.providers.google",
     "Anthropic": "conductor_core.providers.anthropic",
+    "OpenRouter": "conductor_core.providers.openrouter",
 }
 _CLOUD_PROVIDERS = cast("tuple[ProviderId, ...]", tuple(_CLOUD_ADAPTER_MODULES))
 
@@ -109,7 +110,7 @@ def _resolve_route(
     """
     model_info = get_model_info()
     for provider in _CLOUD_PROVIDERS:
-        model_config = model_info["models"][provider].get(model_choice)
+        model_config = model_info["models"].get(provider, {}).get(model_choice)
         if model_config is None:
             continue
         if ollama_num_ctx is not None:
@@ -157,6 +158,7 @@ def _cloud_api_key(
         "OpenAI": credentials.openai_api_key,
         "Google": credentials.google_api_key,
         "Anthropic": credentials.anthropic_api_key,
+        "OpenRouter": credentials.openrouter_api_key,
     }[provider]
 
 

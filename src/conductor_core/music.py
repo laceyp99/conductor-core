@@ -35,7 +35,7 @@ ModelCost = TypedDict(
 
 
 class RateLimits(TypedDict):
-    RPM: int
+    RPM: int | None
     TPM: int | None
     RPD: int | None
 
@@ -263,11 +263,7 @@ def _validate_model_info(model_info: dict[str, Any]) -> None:
                     f"{model_label} rate_limits must contain exactly RPM, TPM, and RPD"
                 )
 
-            rpm = rate_limits["RPM"]
-            if isinstance(rpm, bool) or not isinstance(rpm, int) or rpm <= 0:
-                raise ValueError(f"{model_label} RPM must be a positive integer")
-
-            for field in ("TPM", "RPD"):
+            for field in ("RPM", "TPM", "RPD"):
                 value = rate_limits[field]
                 if value is not None and (
                     isinstance(value, bool) or not isinstance(value, int) or value <= 0
