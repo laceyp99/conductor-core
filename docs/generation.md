@@ -281,7 +281,9 @@ request = GenerationRequest(
 
 These models use the same `extended_thinking`, `effort_options`,
 `thinking_off`, and `temperature_supported` fields as other packaged models,
-and an unlisted model or effort raises `ValueError` before any request.
+and an unlisted effort raises `ValueError` before any request. A model ID that
+is not listed under any provider is treated as a local Ollama model, so a
+mistyped OpenRouter ID fails with an Ollama error.
 
 - **Hosts:** each OpenRouter model can be served by several companies. Core sets
   `require_parameters`, which skips hosts that do not support every setting in
