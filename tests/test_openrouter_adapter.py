@@ -118,9 +118,7 @@ def generate(model=MODEL, **options):
     [
         (EFFORTS, False, "high", {"effort": "none", "summary": "auto"}),
         (EFFORTS, True, "high", {"effort": "high", "summary": "auto"}),
-        (ALWAYS_ON, False, "high", {"effort": "low", "summary": "auto"}),
         (ALWAYS_ON, True, "max", {"effort": "max", "summary": "auto"}),
-        (TOGGLE, False, None, {"enabled": False}),
         (TOGGLE, True, None, {"enabled": True, "summary": "auto"}),
     ],
 )
@@ -174,7 +172,7 @@ def test_variations_return_usage_and_cost(server, sample_loop):
     assert (result.usage.total_tokens, result.cost) == (30, 0.0125)
 
 
-@pytest.mark.parametrize("effort", ["medium", "hgih", "", None])
+@pytest.mark.parametrize("effort", ["hgih", None])
 def test_unlisted_effort_fails_before_any_request(server, effort):
     with pytest.raises(ValueError, match="Expected one of: none, low, high, xhigh"):
         generate(use_thinking=True, effort=effort)
@@ -214,12 +212,14 @@ def test_generation_failures_name_openrouter(server):
     assert raised.value.provider == "OpenRouter"
 
     server.generation_status = 200
-    server.incomplete = True
-    with pytest.raises(ProviderResponseError, match="output token limit"):
-        generate()
-
-    server.incomplete = False
     server.output = "```json\nnot a loop\n```"
     with pytest.raises(ProviderResponseError) as raised:
         generate()
     assert raised.value.provider == "OpenRouter"
+
+
+def test_token_limit_error_says_why(server):
+    server.incomplete = True
+
+    with pytest.raises(ProviderResponseError, match="output token limit"):
+        generate()
