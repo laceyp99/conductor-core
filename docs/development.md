@@ -138,7 +138,10 @@ and can incur charges.
 - [`generate_variations.py`](https://github.com/laceyp99/conductor-core/blob/main/scripts/generate_variations.py)
   requests 2–8 loop alternatives in a single provider call.
 
-All three default to `gemini-4-hydrogen`. The single-loop and variation scripts
+All three default to Google's `gemini-4-hydrogen`. To change providers, pass
+the model ID and `--provider` together, for example
+`uv run python scripts/generate_midi.py gpt-6-sol --provider OpenAI`.
+The single-loop and variation scripts
 default to `low` effort. Use `--render-audio true` to add MP3 output when
 FluidSynth and FFmpeg are available on `PATH`.
 

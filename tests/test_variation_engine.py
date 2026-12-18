@@ -23,7 +23,8 @@ def request(**overrides):
         "key": "C",
         "scale": "Major",
         "description": "warm keys",
-        "model": "test-model",
+        "model": "gpt-4o-mini",
+        "provider": "OpenAI",
         "count": 2,
     }
     values.update(overrides)
@@ -185,6 +186,7 @@ def test_generate_variations_persists_ordered_children_and_one_manifest(
     assert result.status == "complete"
     assert [item.index for item in result.items] == [0, 1]
     assert all(item.generation.cost is None for item in result.items)
+    assert captured["provider"] == "OpenAI"
     assert captured["count"] == 2
     assert captured["prompt"] == (
         "Key: C Major\n"

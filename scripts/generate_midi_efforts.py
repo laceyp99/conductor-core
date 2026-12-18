@@ -13,6 +13,7 @@ from generate_midi import (
     KEY,
     MODEL,
     PROMPT_OVERRIDE,
+    PROVIDER,
     SCALE,
     SOUNDFONT_PATH,
     TEMPERATURE,
@@ -32,22 +33,18 @@ def main(argv=None, *, engine=None):
         default=MODEL,
         help="Packaged model ID (default: %(default)s)",
     )
+    parser.add_argument(
+        "--provider", default=PROVIDER, help="Provider (default: %(default)s)"
+    )
     add_render_audio_argument(parser)
     parser.add_argument("--workers", type=int, help="Limit concurrent requests")
     args = parser.parse_args(argv)
     if args.workers is not None and args.workers < 1:
         parser.error("--workers must be at least 1")
 
-    model_config = next(
-        (
-            models[args.model]
-            for models in get_model_info()["models"].values()
-            if args.model in models
-        ),
-        None,
-    )
+    model_config = get_model_info()["models"].get(args.provider, {}).get(args.model)
     if model_config is None:
-        parser.error(f"Unknown model: {args.model}")
+        parser.error(f"Unknown packaged model for {args.provider}: {args.model}")
     efforts = model_config.get("effort_options", [])
     if not efforts:
         parser.error(f"{args.model} has no configurable effort levels")
@@ -67,6 +64,7 @@ def main(argv=None, *, engine=None):
             key=KEY,
             scale=SCALE,
             description=DESCRIPTION,
+            provider=args.provider,
             model=args.model,
             temperature=TEMPERATURE,
             use_thinking=True,

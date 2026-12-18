@@ -72,7 +72,8 @@ def main() -> None:
         invalid = root / "invalid_consumer.py"
         invalid.write_text(
             "from conductor_core import GenerationRequest\n"
-            'GenerationRequest(key=123, scale="major", description="melody", model="gpt-6-sol")\n',
+            'GenerationRequest(key=123, scale="major", description="melody", '
+            'provider="OpenAI", model="gpt-6-sol")\n',
             encoding="utf-8",
         )
         result = subprocess.run(

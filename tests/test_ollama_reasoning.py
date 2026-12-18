@@ -281,10 +281,19 @@ def test_ollama_routing_rejects_invalid_effort(monkeypatch, generator):
     def request():
         if generator == "generate_midi":
             return routing.generate_midi(
-                "thinking-model", "prompt", use_thinking=True, effort="invalid"
+                "thinking-model",
+                "prompt",
+                provider="Ollama",
+                use_thinking=True,
+                effort="invalid",
             )
         return routing.generate_variations(
-            "thinking-model", "prompt", 2, use_thinking=True, effort="invalid"
+            "thinking-model",
+            "prompt",
+            2,
+            provider="Ollama",
+            use_thinking=True,
+            effort="invalid",
         )
 
     with pytest.raises(ValueError, match="Invalid effort 'invalid'"):
@@ -493,9 +502,9 @@ def test_ollama_routing_accepts_untagged_installed_model(
     monkeypatch.setattr(ollama, "initialize_ollama_client", lambda **kwargs: client)
 
     if generator == "generate_midi":
-        routing.generate_midi("tiny", "prompt")
+        routing.generate_midi("tiny", "prompt", provider="Ollama")
     else:
-        routing.generate_variations("tiny", "prompt", 1)
+        routing.generate_variations("tiny", "prompt", 1, provider="Ollama")
 
     assert chats[0]["model"] == "tiny"
 

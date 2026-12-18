@@ -809,7 +809,9 @@ def test_claude_unsupported_thinking_warns_once(monkeypatch, caplog):
     )
 
     with caplog.at_level(logging.WARNING), pytest.raises(_RequestCaptured):
-        routing.generate_midi("claude-test", "prompt", use_thinking=True)
+        routing.generate_midi(
+            "claude-test", "prompt", provider="Anthropic", use_thinking=True
+        )
 
     warnings = [r for r in caplog.records if "extended thinking" in r.getMessage()]
     assert len(warnings) == 1

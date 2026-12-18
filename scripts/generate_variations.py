@@ -5,7 +5,7 @@ SDK and credentials, may send the musical description to that provider, and may
 incur usage charges. Audio rendering additionally requires FluidSynth and FFmpeg
 with MP3 encoding support on PATH.
 
-Run ``python scripts/generate_variations.py MODEL --effort high --count 4``
+Run ``python scripts/generate_variations.py MODEL --provider Google --count 4``
 from the repository root. Importing this module does not make a provider call.
 """
 
@@ -18,6 +18,7 @@ from conductor_core import (
 )
 
 # --- Edit these values before running the example. ---
+PROVIDER = "Google"
 MODEL = "gemini-4-hydrogen"
 KEY = "A"
 SCALE = "minor"
@@ -52,7 +53,13 @@ def report_progress(event):
 
 
 def main(
-    engine=None, *, model=MODEL, effort=EFFORT, count=COUNT, render_audio=RENDER_AUDIO
+    engine=None,
+    *,
+    provider=PROVIDER,
+    model=MODEL,
+    effort=EFFORT,
+    count=COUNT,
+    render_audio=RENDER_AUDIO,
 ):
     """Run the configured batch generation and return its result."""
     if engine is None:
@@ -63,6 +70,7 @@ def main(
         key=KEY,
         scale=SCALE,
         description=DESCRIPTION,
+        provider=provider,
         model=model,
         count=count,
         temperature=TEMPERATURE,
@@ -101,6 +109,9 @@ if __name__ == "__main__":
 
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("model", nargs="?", default=MODEL, help="Provider model ID")
+    parser.add_argument(
+        "--provider", default=PROVIDER, help="Provider (default: %(default)s)"
+    )
     parser.add_argument(
         "--effort",
         default=EFFORT,
