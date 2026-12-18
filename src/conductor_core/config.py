@@ -7,9 +7,15 @@ from pathlib import Path
 from typing import get_args
 
 from conductor_core.models import Loop
-from conductor_core.music import ENHARMONIC_NOTE_NAMES, SCALE_INTERVALS
+from conductor_core.music import (
+    ENHARMONIC_NOTE_NAMES,
+    SCALE_INTERVALS,
+    ModelConfig,
+    ModelInfo,
+    get_model_info,
+)
 from conductor_core.paths import resolve_default_artifact_root
-from conductor_core.provider_types import ProviderMessage
+from conductor_core.provider_types import ProviderId, ProviderMessage
 from conductor_core.storage import (
     MAX_GENERATIONS,
     GenerationMetadata,
@@ -99,6 +105,7 @@ class GenerationRequest:
     scale: str
     description: str
     model: str
+    provider: ProviderId = field(kw_only=True)
     temperature: float = 0.0
     use_thinking: bool = False
     effort: str | None = None
@@ -119,6 +126,7 @@ class VariationGenerationRequest:
     scale: str
     description: str
     model: str
+    provider: ProviderId = field(kw_only=True)
     count: int = 4
     temperature: float = 0.0
     use_thinking: bool = False
@@ -131,6 +139,21 @@ class VariationGenerationRequest:
     def __post_init__(self) -> None:
         _validate_generation_request_fields(self)
         validate_variation_count(self.count)
+
+
+def _cloud_model_config(
+    provider: ProviderId, model: str, catalog: ModelInfo
+) -> ModelConfig:
+    if not isinstance(provider, str):
+        raise TypeError(f"Invalid provider {provider!r}. Expected a string")
+    if provider not in get_args(ProviderId):
+        raise ValueError(
+            f"Invalid provider {provider!r}. Expected one of: {', '.join(get_args(ProviderId))}"
+        )
+    config = catalog["models"].get(provider, {}).get(model)
+    if config is None:
+        raise ValueError(f"Model {model!r} is not registered for {provider}")
+    return config
 
 
 def _validate_generation_request_fields(
@@ -163,6 +186,9 @@ def _validate_generation_request_fields(
             raise ValueError(
                 f"Invalid {field_name} {value!r}. Expected a nonblank string"
             )
+
+    if request.provider != "Ollama":
+        _cloud_model_config(request.provider, request.model, get_model_info())
 
     if isinstance(request.temperature, bool) or not isinstance(
         request.temperature, int | float

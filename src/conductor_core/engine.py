@@ -110,6 +110,7 @@ class LoopGenerationEngine:
         try:
             self._emit(progress_callback, "provider_call", "Generating MIDI...")
             provider_result = routing.generate_midi(
+                provider=request.provider,
                 model_choice=request.model,
                 prompt=prompt,
                 temp=request.temperature,
@@ -209,6 +210,7 @@ class LoopGenerationEngine:
                     f"max_generations >= {request.count} or None."
                 )
             provider_result = routing.generate_variations(
+                provider=request.provider,
                 model_choice=request.model,
                 prompt=prompt,
                 count=request.count,

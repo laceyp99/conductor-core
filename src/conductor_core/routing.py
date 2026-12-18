@@ -5,9 +5,9 @@ import logging
 from collections.abc import Mapping
 from dataclasses import dataclass
 from types import ModuleType
-from typing import Any, cast
+from typing import Any
 
-from conductor_core.config import ProviderCredentials
+from conductor_core.config import ProviderCredentials, _cloud_model_config
 from conductor_core.models import Loop
 from conductor_core.music import get_model_info
 from conductor_core.provider_types import ProviderId, ProviderMessage
@@ -68,7 +68,6 @@ def _resolve_reasoning_effort(
 
 
 # Cloud adapters keep their own loop_gen/variations_gen so wire schemas stay explicit.
-# This table is the single list of cloud providers, checked in this order.
 # Adapters import their SDKs at module level, so routing imports them on first
 # use to keep `import conductor_core` free of provider SDKs.
 _CLOUD_ADAPTER_MODULES = {
@@ -76,7 +75,6 @@ _CLOUD_ADAPTER_MODULES = {
     "Google": "conductor_core.providers.google",
     "Anthropic": "conductor_core.providers.anthropic",
 }
-_CLOUD_PROVIDERS = cast("tuple[ProviderId, ...]", tuple(_CLOUD_ADAPTER_MODULES))
 
 
 def _cloud_adapter(provider: ProviderId) -> ModuleType:
@@ -86,15 +84,15 @@ def _cloud_adapter(provider: ProviderId) -> ModuleType:
 
 @dataclass(frozen=True)
 class _Route:
-    """Provider choice and reasoning settings resolved once per request."""
+    """Reasoning settings resolved for the requested provider."""
 
-    provider: ProviderId
     effort: str | None
     # Inspected Ollama capabilities; None for cloud models.
     model_capabilities: Mapping[str, Any] | None
 
 
 def _resolve_route(
+    provider: ProviderId,
     model_choice: str,
     credentials: ProviderCredentials,
     use_thinking: bool,
@@ -102,16 +100,9 @@ def _resolve_route(
     request_timeout: float | None,
     ollama_num_ctx: int | None,
 ) -> _Route:
-    """Pick the provider for a model and resolve its effective effort.
-
-    Cloud models are looked up in model metadata. Anything else is treated as
-    an installed Ollama model, whose capabilities are inspected live.
-    """
-    model_info = get_model_info()
-    for provider in _CLOUD_PROVIDERS:
-        model_config = model_info["models"][provider].get(model_choice)
-        if model_config is None:
-            continue
+    """Resolve reasoning settings for the selected provider and model."""
+    if provider != "Ollama":
+        model_config = _cloud_model_config(provider, model_choice, get_model_info())
         if ollama_num_ctx is not None:
             logger.warning(
                 "ollama_num_ctx=%r only applies to Ollama models; ignoring it for %s.",
@@ -119,7 +110,6 @@ def _resolve_route(
                 model_choice,
             )
         return _Route(
-            provider=provider,
             effort=_resolve_reasoning_effort(
                 model_choice, model_config, use_thinking, effort
             ),
@@ -134,14 +124,13 @@ def _resolve_route(
         request_timeout=request_timeout,
     )
     if status is None:
-        raise ValueError("Invalid Model Selected")
+        raise ValueError(f"Model {model_choice!r} is not installed on Ollama")
     if status.error is not None:
         raise status.error
     model_capabilities = status.capabilities
     # Successful inspection is required before routing reasoning controls.
     assert model_capabilities is not None
     return _Route(
-        provider="Ollama",
         effort=_resolve_reasoning_effort(
             model_choice, model_capabilities, use_thinking, effort
         ),
@@ -170,6 +159,8 @@ def generate_midi(
     request_timeout: float | None = None,
     system_prompt: str | None = None,
     ollama_num_ctx: int | None = None,
+    *,
+    provider: ProviderId,
 ) -> LoopProviderResult:
     """Generate loop data by routing a prompt to the selected provider.
 
@@ -180,6 +171,7 @@ def generate_midi(
     """
     credentials = provider_credentials or ProviderCredentials()
     route = _resolve_route(
+        provider,
         model_choice,
         credentials,
         use_thinking,
@@ -187,7 +179,7 @@ def generate_midi(
         request_timeout,
         ollama_num_ctx,
     )
-    if route.provider == "Ollama":
+    if provider == "Ollama":
         from conductor_core.providers import ollama as ollama_api
 
         loop, messages, loop_cost = ollama_api.loop_gen(
@@ -203,18 +195,18 @@ def generate_midi(
             num_ctx=ollama_num_ctx,
         )
     else:
-        loop, messages, loop_cost = _cloud_adapter(route.provider).loop_gen(
+        loop, messages, loop_cost = _cloud_adapter(provider).loop_gen(
             prompt=prompt,
             model=model_choice,
             temp=temp,
             use_thinking=use_thinking,
             effort=route.effort,
-            api_key=_cloud_api_key(credentials, route.provider),
+            api_key=_cloud_api_key(credentials, provider),
             system_prompt=system_prompt,
             request_timeout=request_timeout,
         )
     return LoopProviderResult(
-        loop=loop, messages=messages, cost=loop_cost, provider=route.provider
+        loop=loop, messages=messages, cost=loop_cost, provider=provider
     )
 
 
@@ -229,10 +221,13 @@ def generate_variations(
     request_timeout: float | None = None,
     system_prompt: str | None = None,
     ollama_num_ctx: int | None = None,
+    *,
+    provider: ProviderId,
 ) -> VariationProviderResult:
     """Route one ordered variation collection request to a provider."""
     credentials = provider_credentials or ProviderCredentials()
     route = _resolve_route(
+        provider,
         model_choice,
         credentials,
         use_thinking,
@@ -241,7 +236,7 @@ def generate_variations(
         ollama_num_ctx,
     )
     variation_prompt = f"Requested variation count: {count}\n\n{prompt}"
-    if route.provider == "Ollama":
+    if provider == "Ollama":
         from conductor_core.providers import ollama as ollama_api
 
         collection, messages, cost, usage = ollama_api.variations_gen(
@@ -257,21 +252,19 @@ def generate_variations(
             num_ctx=ollama_num_ctx,
         )
     else:
-        collection, messages, cost, usage = _cloud_adapter(
-            route.provider
-        ).variations_gen(
+        collection, messages, cost, usage = _cloud_adapter(provider).variations_gen(
             prompt=variation_prompt,
             model=model_choice,
             temp=temp,
             use_thinking=use_thinking,
             effort=route.effort,
-            api_key=_cloud_api_key(credentials, route.provider),
+            api_key=_cloud_api_key(credentials, provider),
             system_prompt=system_prompt,
             request_timeout=request_timeout,
         )
     return VariationProviderResult(
         variations=tuple(collection.variations),
-        provider=route.provider,
+        provider=provider,
         messages=messages,
         usage=usage,
         cost=cost,

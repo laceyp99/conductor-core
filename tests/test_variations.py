@@ -70,7 +70,8 @@ def test_variation_request_is_distinct_and_strict():
         key="C",
         scale="Major",
         description="warm keys",
-        model="test-model",
+        provider="OpenAI",
+        model="gpt-4o-mini",
     )
     assert request.count == 4
 
@@ -79,7 +80,8 @@ def test_variation_request_is_distinct_and_strict():
             key="C",
             scale="Major",
             description="warm keys",
-            model="test-model",
+            provider="OpenAI",
+            model="gpt-4o-mini",
             count=True,
         )
 

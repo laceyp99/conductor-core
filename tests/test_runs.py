@@ -10,6 +10,17 @@ from conductor_core.providers import ollama as ollama_api
 from conductor_core.providers import openai as openai_api
 
 
+def block_other_providers(monkeypatch, selected=None):
+    unexpected = Mock(side_effect=AssertionError("Unexpected provider call"))
+    if selected is not ollama_api:
+        monkeypatch.setattr(ollama_api, "get_model_status", unexpected)
+    for adapter in (openai_api, gemini_api, claude_api):
+        if adapter is selected:
+            continue
+        monkeypatch.setattr(adapter, "loop_gen", unexpected)
+        monkeypatch.setattr(adapter, "variations_gen", unexpected)
+
+
 @pytest.mark.parametrize(
     ("provider", "adapter"),
     [
@@ -39,6 +50,7 @@ def test_generate_midi_rejects_unsupported_effort_before_provider_call(
         runs.generate_midi(
             model_choice,
             "write a loop",
+            provider=provider,
             use_thinking=True,
             effort="high",
         )
@@ -152,11 +164,32 @@ def test_resolve_reasoning_effort_does_not_warn_for_defaults(caplog):
     assert caplog.messages == []
 
 
-def test_generate_midi_routes_to_ollama(monkeypatch, sample_loop):
+@pytest.mark.parametrize(
+    ("generate", "args"), [(runs.generate_midi, ()), (runs.generate_variations, (2,))]
+)
+@pytest.mark.parametrize(
+    ("provider", "message"),
+    [("Google", r"openai-model.*Google"), ("unknown", "Invalid provider")],
+)
+def test_invalid_route_fails_before_contacting_providers(
+    monkeypatch, generate, args, provider, message
+):
+    block_other_providers(monkeypatch)
+    catalog = {
+        "models": {"OpenAI": {"openai-model": {}}, "Google": {}, "Anthropic": {}}
+    }
+    monkeypatch.setattr(runs, "get_model_info", lambda: catalog)
+
+    with pytest.raises(ValueError, match=message):
+        generate("openai-model", "write a loop", *args, provider=provider)
+
+
+def test_generate_midi_routes_to_ollama_even_for_hosted_name(monkeypatch, sample_loop):
+    block_other_providers(monkeypatch, ollama_api)
     monkeypatch.setattr(
         runs,
         "get_model_info",
-        lambda: {"models": {"OpenAI": {}, "Google": {}, "Anthropic": {}}},
+        lambda: {"models": {"OpenAI": {"llama3": {}}, "Google": {}, "Anthropic": {}}},
     )
     inspect = create_autospec(
         ollama_api.get_model_status,
@@ -169,6 +202,7 @@ def test_generate_midi_routes_to_ollama(monkeypatch, sample_loop):
     result = runs.generate_midi(
         "llama3",
         "write a loop",
+        provider="Ollama",
         temp=0.7,
         provider_credentials=ProviderCredentials(ollama_host="http://ollama.test"),
         system_prompt="system",
@@ -209,29 +243,30 @@ def test_generate_midi_routes_to_ollama(monkeypatch, sample_loop):
         ),
     ],
 )
-def test_generate_midi_routes_cloud_models(
+def test_generate_midi_routes_shared_cloud_model_to_selected_provider(
     monkeypatch, sample_loop, provider, model, adapter, expected_key
 ):
+    block_other_providers(monkeypatch, adapter)
     capabilities = {"extended_thinking": True, "effort_options": ["low", "high"]}
     catalog = {
         "models": {
-            "OpenAI": {"openai-model": capabilities},
-            "Google": {"google-model": capabilities},
-            "Anthropic": {"anthropic-model": capabilities},
+            "OpenAI": {model: {}},
+            "Google": {model: {}},
+            "Anthropic": {model: {}},
         }
     }
+    catalog["models"][provider][model] = capabilities
     monkeypatch.setattr(runs, "get_model_info", lambda: catalog)
     messages = [{"role": "assistant", "content": "response"}]
     generate = create_autospec(
         adapter.loop_gen, return_value=(sample_loop, messages, 1.25)
     )
     monkeypatch.setattr(adapter, "loop_gen", generate)
-    local_status = Mock()
-    monkeypatch.setattr(ollama_api, "get_model_status", local_status)
 
     result = runs.generate_midi(
         model,
         "write a loop",
+        provider=provider,
         temp=0.4,
         use_thinking=True,
         effort="high",
@@ -257,7 +292,6 @@ def test_generate_midi_routes_cloud_models(
     assert result == runs.LoopProviderResult(
         loop=sample_loop, messages=messages, cost=1.25, provider=provider
     )
-    local_status.assert_not_called()
 
 
 def test_generate_midi_rejects_unknown_models_when_ollama_is_unavailable(monkeypatch):
@@ -280,7 +314,7 @@ def test_generate_midi_rejects_unknown_models_when_ollama_is_unavailable(monkeyp
         ollama_api.ProviderConnectionError,
         match="unavailable",
     ):
-        runs.generate_midi("unknown-model", "write a loop")
+        runs.generate_midi("unknown-model", "write a loop", provider="Ollama")
 
 
 def test_generate_midi_rejects_unknown_models_when_ollama_is_available(monkeypatch):
@@ -295,5 +329,7 @@ def test_generate_midi_rejects_unknown_models_when_ollama_is_available(monkeypat
         lambda model_name, **kwargs: None,
     )
 
-    with pytest.raises(ValueError, match="Invalid Model Selected"):
-        runs.generate_midi("unknown-model", "write a loop")
+    with pytest.raises(
+        ValueError, match="Model 'unknown-model' is not installed on Ollama"
+    ):
+        runs.generate_midi("unknown-model", "write a loop", provider="Ollama")

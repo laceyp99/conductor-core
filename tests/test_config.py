@@ -4,7 +4,12 @@ from typing import get_type_hints
 
 import pytest
 
-from conductor_core import GenerationMetadata, GenerationRequest, GenerationResult
+from conductor_core import (
+    GenerationMetadata,
+    GenerationRequest,
+    GenerationResult,
+    VariationGenerationRequest,
+)
 from conductor_core.models import Loop
 
 
@@ -14,9 +19,25 @@ def make_request(**overrides):
         "scale": "Major",
         "description": "warm rhodes loop",
         "model": "gpt-4o-mini",
+        "provider": "OpenAI",
     }
     values.update(overrides)
     return GenerationRequest(**values)
+
+
+@pytest.mark.parametrize(
+    "request_type", [GenerationRequest, VariationGenerationRequest]
+)
+def test_requests_require_an_explicit_registered_provider_model_pair(request_type):
+    args = ("C", "major", "warm keys", "gpt-4o-mini")
+    with pytest.raises(TypeError, match="provider"):
+        request_type(*args)
+    with pytest.raises(ValueError, match="Invalid provider"):
+        request_type(*args, provider="unknown")
+    with pytest.raises(ValueError, match=r"gpt-4o-mini.*Google"):
+        request_type(*args, provider="Google")
+
+    assert request_type(*args, provider="Ollama").provider == "Ollama"
 
 
 def test_generation_result_exposes_concrete_public_types():
@@ -116,7 +137,10 @@ def test_generation_request_accepts_temperature_in_range(temperature):
     ],
 )
 def test_generation_request_preserves_nonblank_strings(field_name, value):
-    assert getattr(make_request(**{field_name: value}), field_name) == value
+    assert (
+        getattr(make_request(provider="Ollama", **{field_name: value}), field_name)
+        == value
+    )
 
 
 def test_generation_request_defaults_effort_to_none():

@@ -27,7 +27,7 @@ all hosted and local model providers, a provider name such as `google` for one
 provider. Audio previews need FluidSynth and FFmpeg installed separately.
 
 ```powershell
-uv add "conductor-core[providers] @ git+https://github.com/laceyp99/conductor-core.git@v0.19.0"
+uv add "conductor-core[providers] @ git+https://github.com/laceyp99/conductor-core.git@v0.20.0"
 ```
 
 ## Generate a loop
@@ -41,6 +41,7 @@ result = engine.generate(
         key="C",
         scale="Major",
         description="warm neo-soul electric piano chords",
+        provider="Google",
         model="gemini-3.1-flash-lite",
         temperature=0.3,
     )

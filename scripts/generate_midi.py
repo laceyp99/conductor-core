@@ -5,7 +5,7 @@ SDK and credentials, may send the musical description to that provider, and may
 incur usage charges. Audio rendering additionally requires FluidSynth and FFmpeg
 with MP3 encoding support on PATH.
 
-Run ``python scripts/generate_midi.py MODEL --effort high`` from the repository
+Run ``python scripts/generate_midi.py MODEL --provider Google`` from the repository
 root. The model defaults to the value below, and reasoning effort defaults
 to low. Importing this module does not make a provider call.
 """
@@ -15,6 +15,7 @@ import argparse
 from conductor_core import EngineConfig, GenerationRequest, LoopGenerationEngine
 
 # --- Edit these values before running the example. ---
+PROVIDER = "Google"
 MODEL = "gemini-4-hydrogen"
 KEY = "A"
 SCALE = "minor"
@@ -59,7 +60,14 @@ def add_render_audio_argument(parser, *, default=RENDER_AUDIO):
     )
 
 
-def main(engine=None, *, model=MODEL, effort=EFFORT, render_audio=RENDER_AUDIO):
+def main(
+    engine=None,
+    *,
+    provider=PROVIDER,
+    model=MODEL,
+    effort=EFFORT,
+    render_audio=RENDER_AUDIO,
+):
     """Run the configured generation and return its result."""
     if engine is None:
         config = EngineConfig.from_defaults()
@@ -69,6 +77,7 @@ def main(engine=None, *, model=MODEL, effort=EFFORT, render_audio=RENDER_AUDIO):
         key=KEY,
         scale=SCALE,
         description=DESCRIPTION,
+        provider=provider,
         model=model,
         temperature=TEMPERATURE,
         use_thinking=effort != "off",
@@ -98,6 +107,9 @@ def main(engine=None, *, model=MODEL, effort=EFFORT, render_audio=RENDER_AUDIO):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("model", nargs="?", default=MODEL, help="Provider model ID")
+    parser.add_argument(
+        "--provider", default=PROVIDER, help="Provider (default: %(default)s)"
+    )
     parser.add_argument(
         "--effort",
         default=EFFORT,

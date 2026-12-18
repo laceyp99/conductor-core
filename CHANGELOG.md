@@ -8,6 +8,16 @@ while its public API is still in initial development.
 
 ## [Unreleased]
 
+## [0.20.0] - 2026-12-18
+
+### Changed
+
+- **Breaking change.** Pass `provider=` to `GenerationRequest`, `VariationGenerationRequest`,
+  `generate_midi`, and `generate_variations`. Choose `OpenAI`, `Google`, `Anthropic`,
+  or `Ollama`. Hosted model IDs must be registered under the selected provider.
+  Only explicit Ollama requests check the configured Ollama host. Removed the
+  `storage.get_provider_for_model` inference helper.
+
 ## [0.19.0] - 2026-12-16
 
 ### Added

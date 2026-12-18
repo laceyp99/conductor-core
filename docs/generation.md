@@ -8,7 +8,7 @@ of Core works with shared music models and result contracts.
 ```mermaid
 flowchart LR
     request[GenerationRequest] --> engine[LoopGenerationEngine]
-    engine --> routing[Model routing]
+    engine --> routing[Provider and model routing]
     routing --> provider[Provider adapter]
     provider --> validation[Validated loop model]
     validation --> midi[MIDI conversion]
@@ -27,7 +27,8 @@ flowchart LR
 | `key` | Supported note name used as the loop's root key, including accepted enharmonic spellings such as `C#` or `Eb`. | 
 | `scale` | Supported scale name, matched case-insensitively against `Major` and `minor` scales. |
 | `description`	| Nonblank natural-language description of the requested loop. |
-| `model` | Nonblank model name used for provider routing and response handling. |
+| `provider` | Required keyword argument. Use `"OpenAI"`, `"Anthropic"`, `"Google"`, or `"Ollama"`. |
+| `model` | Model ID registered under the selected hosted provider or installed on the selected Ollama server. |
 | `temperature` | Finite integer or float from `0.0` through `2.0`; booleans are rejected. |
 | `use_thinking` | Strict boolean reasoning control; `False` selects the model's lowest supported setting. |
 | `effort` | Reasoning effort string or `None`, passed through when `use_thinking=True`. |
@@ -59,12 +60,16 @@ the scale notes.
 Saved history keeps only the original `description` as the prompt.
 
 ### Input Validation
-`GenerationRequest` validates provider-independent structure when constructed.
+Both `GenerationRequest` and `VariationGenerationRequest` validate the provider
+and check hosted model IDs against that provider's catalog at construction.
+The routing functions `generate_midi()` and `generate_variations()` also require
+the `provider=` keyword. Only `provider="Ollama"` triggers local model discovery,
+which happens during generation.
 Wrong Python types raise `TypeError`; accepted types with invalid values raise
 `ValueError`. Integrations receiving strings from forms, command lines, or
 environment variables must parse booleans and numbers first.
 
-Model registration, model-specific effort choices, and SoundFont filesystem
+Model-specific effort choices and SoundFont filesystem
 checks happen later during routing and audio processing. Inspect capabilities
 with `conductor_core.music.get_model_info()` or
 [`scripts/inspect_models.py`](https://github.com/laceyp99/conductor-core/blob/main/scripts/inspect_models.py)
