@@ -267,36 +267,6 @@ successful server response omits the optional `thinking` field, Core retains
 boolean thinking controls when the model advertises thinking support. If the
 metadata request fails, Core reports an inspection error.
 
-### OpenRouter models
-
-[OpenRouter](https://openrouter.ai) gives access to models from many labs with
-one API key. Core packages a tested selection from Alibaba (Qwen), DeepSeek,
-Moonshot (Kimi), Z.ai (GLM), MiniMax, xAI (Grok), and NVIDIA (Nemotron),
-listed under `OpenRouter` in the model metadata. Pass `provider="OpenRouter"`
-and use OpenRouter's model ID as `model`:
-
-```python
-request = GenerationRequest(
-    key="C",
-    scale="minor",
-    description="dusty lo-fi chords",
-    model="deepseek/deepseek-v4.1-flash-1214",
-    provider="OpenRouter",
-)
-```
-
-These models use the same `extended_thinking`, `effort_options`,
-`thinking_off`, and `temperature_supported` fields as other packaged models.
-A model ID or effort that is not listed raises `ValueError` before any request.
-
-- **Hosts:** each OpenRouter model can be served by several companies. Core sets
-  `require_parameters`, which skips hosts that do not support every setting in
-  the request. If none qualify, OpenRouter rejects the request.
-- **Cost:** `result.cost` is the amount OpenRouter reports for the request. The
-  packaged `cost` rates are for display; some models charge more at busy hours.
-- **Rate limits:** OpenRouter documents no request limits for paid models, so
-  their `rate_limits` values are `null`.
-
 ## Rate-limit metadata
 
 Packaged cloud models expose `RPM`, `TPM`, and `RPD`. `RPM` is a conservative
@@ -330,8 +300,12 @@ key is missing or blank. Authentication failures raise
 `ProviderAuthenticationError`; other SDK failures use the public
 `ProviderError` hierarchy and identify the provider and operation.
 
-Core owns the SDK clients it creates for OpenAI, Anthropic, and Google loop
-and variation requests. It closes each client on success and on failure.
+Core owns the SDK clients it creates for OpenAI, Anthropic, Google, and
+OpenRouter loop and variation requests. It closes each client on success and
+on failure.
+
+OpenRouter rejects a request when none of its hosts supports every setting
+sent, and Core raises `ProviderRequestError` with OpenRouter's message.
 
 Anthropic loop and variation generation requires the terminal `message_stop` event. If the stream ends before that event, Core raises `ProviderConnectionError` with `operation="stream"`, even if valid music has already arrived. The incomplete response is not returned as a successful generation with an unconfirmed cost. The response and client are still closed. Core does not automatically retry this failure. The interrupted request may already have incurred charges, and retrying may produce different music.
 
