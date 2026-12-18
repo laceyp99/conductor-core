@@ -123,7 +123,9 @@ def test_routes_stop_after_discovery_failure(
         ("local", "prompt") if generator == "generate_midi" else ("local", "prompt", 2)
     )
     with pytest.raises(error_type) as raised:
-        getattr(routing, generator)(*args, request_timeout=2, use_thinking=True)
+        getattr(routing, generator)(
+            *args, provider="Ollama", request_timeout=2, use_thinking=True
+        )
     assert raised.value.__cause__ is failure
     assert operation in raised.value.operation
     generation.assert_not_called()
@@ -181,8 +183,8 @@ def test_missing_model_is_invalid_selection_after_successful_listing(
         if generator == "generate_midi"
         else ("missing", "prompt", 2)
     )
-    with pytest.raises(ValueError, match="Invalid Model Selected"):
-        getattr(routing, generator)(*args)
+    with pytest.raises(ValueError, match="Model 'missing' is not installed on Ollama"):
+        getattr(routing, generator)(*args, provider="Ollama")
 
 
 @pytest.mark.parametrize("generator", ["generate_midi", "generate_variations"])
@@ -195,7 +197,7 @@ def test_missing_sdk_is_actionable_and_import_safe(monkeypatch, generator):
         ("local", "prompt") if generator == "generate_midi" else ("local", "prompt", 2)
     )
     with pytest.raises(ImportError, match=r"Install conductor-core\[ollama\]"):
-        getattr(routing, generator)(*args)
+        getattr(routing, generator)(*args, provider="Ollama")
 
 
 @pytest.mark.parametrize("raw_available", [False, True])

@@ -850,22 +850,6 @@ def _load_generation_metadata(
     return metadata
 
 
-def get_provider_for_model(model: str, model_info: dict) -> str:
-    """Determine the provider for a given model name.
-
-    Args:
-        model: The model name.
-        model_info: The model information dictionary from model_list.json.
-
-    Returns:
-        str: The provider name.
-    """
-    for provider, models in model_info.get("models", {}).items():
-        if model in models:
-            return provider
-    return "Ollama"  # Default to Ollama for local models
-
-
 def create_generation_workspace() -> GenerationWorkspace:
     """Create a generation directory and return its canonical artifact paths.
 

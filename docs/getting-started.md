@@ -10,13 +10,13 @@ FluidSynth and FFmpeg installed separately.
 === "uv"
 
     ```powershell
-    uv add "conductor-core[providers] @ git+https://github.com/laceyp99/conductor-core.git@v0.20.0"
+    uv add "conductor-core[providers] @ git+https://github.com/laceyp99/conductor-core.git@v0.21.0"
     ```
 
 === "pip"
 
     ```powershell
-    python -m pip install "conductor-core[providers] @ git+https://github.com/laceyp99/conductor-core.git@v0.20.0"
+    python -m pip install "conductor-core[providers] @ git+https://github.com/laceyp99/conductor-core.git@v0.21.0"
     ```
 
 Provider extras are `openai`, `anthropic`, `google`, and `ollama`. OpenRouter
@@ -37,6 +37,7 @@ result = engine.generate(
         key="C",
         scale="Major",
         description="warm neo-soul electric piano chords",
+        provider="Google",
         model="gemini-3.1-flash-lite",
         temperature=0.3,
     )
@@ -85,8 +86,9 @@ OPENROUTER_API_KEY="..."
 OLLAMA_API_HOST_ADDRESS="http://localhost:11434"
 ```
 
-The provider is derived from the route used for `model`;
-`GenerationRequest` does not accept a caller-supplied provider. 
+Pass `provider=` and `model=` together on both `GenerationRequest` and
+`VariationGenerationRequest`. Choose `"OpenAI"`, `"Google"`, `"Anthropic"`,
+`"OpenRouter"`, or `"Ollama"`. Core only looks for the model on the selected provider.
 
 Inspect models
 and capabilities without contacting a provider with:

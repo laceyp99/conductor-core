@@ -123,9 +123,13 @@ def test_routing_forwards_ollama_num_ctx(monkeypatch, generation, sample_loop):
     monkeypatch.setattr(ollama, "initialize_ollama_client", lambda **kwargs: client)
 
     if generation == "generate_midi":
-        routing.generate_midi("local-model", "prompt", ollama_num_ctx=16384)
+        routing.generate_midi(
+            "local-model", "prompt", provider="Ollama", ollama_num_ctx=16384
+        )
     else:
-        routing.generate_variations("local-model", "prompt", 1, ollama_num_ctx=16384)
+        routing.generate_variations(
+            "local-model", "prompt", 1, provider="Ollama", ollama_num_ctx=16384
+        )
 
     assert calls[0]["options"]["num_ctx"] == 16384
 
@@ -159,7 +163,9 @@ def test_routing_ignores_ollama_num_ctx_for_cloud_models(monkeypatch, caplog):
     )
 
     with caplog.at_level(logging.WARNING, logger="conductor_core.routing"):
-        routing.generate_midi("gpt-4.1", "prompt", ollama_num_ctx=16384)
+        routing.generate_midi(
+            "gpt-4.1", "prompt", provider="OpenAI", ollama_num_ctx=16384
+        )
 
     assert "num_ctx" not in calls[0]
     assert "only applies to Ollama models" in caplog.text
@@ -179,6 +185,7 @@ def test_requests_reject_invalid_ollama_num_ctx(request_type, value, error):
             scale="major",
             description="loop",
             model="local-model",
+            provider="Ollama",
             ollama_num_ctx=value,
         )
 
@@ -188,7 +195,12 @@ def test_requests_reject_invalid_ollama_num_ctx(request_type, value, error):
 )
 def test_requests_accept_ollama_num_ctx(request_type):
     request = request_type(
-        key="C", scale="major", description="loop", model="m", ollama_num_ctx=16384
+        key="C",
+        scale="major",
+        description="loop",
+        model="m",
+        provider="Ollama",
+        ollama_num_ctx=16384,
     )
 
     assert request.ollama_num_ctx == 16384

@@ -60,7 +60,9 @@ def test_routing_normalizes_all_variation_providers(
 
     monkeypatch.setattr(adapter, "variations_gen", fake_variations_gen)
 
-    result = routing.generate_variations(model, "brief", 2, request_timeout=3.0)
+    result = routing.generate_variations(
+        model, "brief", 2, provider=provider, request_timeout=3.0
+    )
 
     assert len(calls) == 1
     assert calls[0]["request_timeout"] == 3.0
@@ -88,7 +90,7 @@ def test_routing_preserves_nullable_usage(monkeypatch, sample_loop):
         lambda **kwargs: (collection, [], None, None),
     )
 
-    result = routing.generate_variations("openai-model", "brief", 2)
+    result = routing.generate_variations("openai-model", "brief", 2, provider="OpenAI")
 
     assert result.usage is None
     assert result.cost is None

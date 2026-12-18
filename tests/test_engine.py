@@ -57,6 +57,7 @@ def test_retrigger_export_preserves_original_loop_in_message_history(
         "scale": "Major",
         "description": "repeated keys",
         "model": "gpt-4o-mini",
+        "provider": "OpenAI",
     }
     if variations:
         batch = engine.generate_variations(
@@ -140,6 +141,7 @@ def test_engine_generates_persisted_artifacts_with_mocked_provider(
             key="C",
             scale="Major",
             description="warm rhodes loop",
+            provider="OpenAI",
             model="gpt-4o-mini",
             temperature=0.3,
             use_thinking=False,
@@ -171,6 +173,7 @@ def test_engine_generates_persisted_artifacts_with_mocked_provider(
     assert json.loads(
         (generation_dir / "messages.json").read_text(encoding="utf-8")
     ) == [{"role": "user", "content": "prompt"}]
+    assert captured["provider"] == "OpenAI"
     assert captured["model_choice"] == "gpt-4o-mini"
     assert captured["prompt"] == (
         "Key: C Major\n"
@@ -215,6 +218,7 @@ def test_engine_retains_current_generation_when_prior_timestamp_is_in_future(
         key="C",
         scale="Major",
         description="warm rhodes loop",
+        provider="OpenAI",
         model="gpt-4o-mini",
         render_audio=False,
     )
@@ -253,7 +257,11 @@ def test_engine_returns_saved_generation_when_retention_cannot_read(
     )
     root = tmp_path / "generations"
     request = GenerationRequest(
-        key="C", scale="Major", description="warm rhodes loop", model="gpt-4o-mini"
+        key="C",
+        scale="Major",
+        description="warm rhodes loop",
+        provider="OpenAI",
+        model="gpt-4o-mini",
     )
     unlimited = LoopGenerationEngine(EngineConfig(artifact_root=root))
     unreadable_prior = unlimited.generate(request)
@@ -297,6 +305,7 @@ def generate_audio(monkeypatch, tmp_path, sample_loop):
                 key="C",
                 scale="Major",
                 description="warm rhodes loop",
+                provider="OpenAI",
                 model="gpt-4o-mini",
                 render_audio=True,
                 **request_options,
@@ -487,6 +496,7 @@ def test_engine_surfaces_warning_for_defensively_dropped_pitch(
             key="C",
             scale="Major",
             description="loop with a hallucinated pitch",
+            provider="OpenAI",
             model="gpt-4o-mini",
         )
     )
@@ -544,6 +554,7 @@ def test_engine_cleans_unfinalized_workspace_when_processing_fails(
                 key="C",
                 scale="Major",
                 description="broken loop",
+                provider="OpenAI",
                 model="gpt-4o-mini",
             )
         )

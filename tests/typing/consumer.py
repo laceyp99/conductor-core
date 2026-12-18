@@ -11,6 +11,7 @@ from conductor_core import (
     LoopGenerationEngine,
     ProgressCallback,
     ProgressEvent,
+    ProviderId,
     VariationBatchResult,
     VariationGenerationRequest,
     VariationHistoryListResult,
@@ -37,7 +38,10 @@ def consume(root: Path) -> None:
     callback: ProgressCallback = progress
     store = FilesystemArtifactStore(root, max_generations=None)
     engine = LoopGenerationEngine(EngineConfig(artifact_root=root), store=store)
-    request = GenerationRequest("C", "major", "A melody", "gpt-6-sol")
+    request = GenerationRequest(
+        "C", "major", "A melody", "gpt-6-sol", provider="OpenAI"
+    )
+    assert_type(request.provider, ProviderId)
     result = engine.generate(request, progress_callback=callback)
     assert_type(result, GenerationResult)
     assert_type(result.loop, Loop)
@@ -46,7 +50,9 @@ def consume(root: Path) -> None:
     assert_type(result.audio_path, str | None)
 
     variations = engine.generate_variations(
-        VariationGenerationRequest("C", "major", "Alternatives", "gpt-6-sol"),
+        VariationGenerationRequest(
+            "C", "major", "Alternatives", "gpt-6-sol", provider="OpenAI"
+        ),
         progress_callback=callback,
     )
     assert_type(variations, VariationBatchResult)

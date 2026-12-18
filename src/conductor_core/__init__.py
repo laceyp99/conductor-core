@@ -30,6 +30,7 @@ from conductor_core.paths import (
     resolve_data_dir,
     resolve_default_artifact_root,
 )
+from conductor_core.provider_types import ProviderId
 from conductor_core.storage import (
     GenerationMetadata,
     VariationHistoryDiagnostic,
@@ -75,6 +76,7 @@ __all__ = [
     "ProviderContextLengthError",
     "ProviderCredentials",
     "ProviderError",
+    "ProviderId",
     "ProviderRateLimitError",
     "ProviderRequestError",
     "ProviderResponseError",

@@ -108,7 +108,9 @@ def server(monkeypatch, sample_loop):
 
 def generate(model=MODEL, **options):
     options.setdefault("provider_credentials", CREDENTIALS)
-    return routing.generate_midi(model, "write a loop", **options)
+    return routing.generate_midi(
+        model, "write a loop", provider="OpenRouter", **options
+    )
 
 
 @pytest.mark.parametrize(
@@ -161,7 +163,11 @@ def test_variations_return_usage_and_cost(server, sample_loop):
     server.output = json.dumps({"variations": [sample_loop.model_dump()] * 2})
 
     result = routing.generate_variations(
-        MODEL, "write loops", 2, provider_credentials=CREDENTIALS
+        MODEL,
+        "write loops",
+        2,
+        provider_credentials=CREDENTIALS,
+        provider="OpenRouter",
     )
 
     assert result.variations == (sample_loop, sample_loop)

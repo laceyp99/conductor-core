@@ -7,7 +7,7 @@ explicit.
 
 For an editable manual-testing example that can make a real provider request,
 see [`scripts/generate_variations.py`](https://github.com/laceyp99/conductor-core/blob/main/scripts/generate_variations.py).
-Pass a model ID, `--effort`, or `--count` to customize the batch.
+Pass a model ID with `--provider`, `--effort`, or `--count` to customize the batch.
 Use `--render-audio true` to add MP3 output.
 
 ```python
@@ -22,6 +22,7 @@ result = engine.generate_variations(
         key="C",
         scale="Major",
         description="warm neo-soul electric piano",
+        provider="OpenAI",
         model="gpt-4o-mini",
         count=4,
     )

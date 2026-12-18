@@ -8,20 +8,30 @@ while its public API is still in initial development.
 
 ## [Unreleased]
 
-## [0.20.0] - 2026-12-17
+## [0.21.0] - 2026-12-18
 
 ### Added
 
 - OpenRouter as a provider, with 17 models from Alibaba, DeepSeek, Moonshot,
-  Z.ai, MiniMax, xAI, and NVIDIA. Use the OpenRouter model ID,
-  such as `deepseek/deepseek-v4.1-flash-1214`, and supply the key with
-  `ProviderCredentials.openrouter_api_key` or `OPENROUTER_API_KEY`.
+  Z.ai, MiniMax, xAI, and NVIDIA. Pass `provider="OpenRouter"` with the
+  OpenRouter model ID, such as `deepseek/deepseek-v4.1-flash-1214`, and supply
+  the key with `ProviderCredentials.openrouter_api_key` or `OPENROUTER_API_KEY`.
 - `max` reasoning effort for `claude-sonnet-4-6`.
 
 ### Changed
 
 - Model metadata `rate_limits.RPM` can be `null`, as it is for OpenRouter
   models, which have no documented request limit.
+
+## [0.20.0] - 2026-12-18
+
+### Changed
+
+- **Breaking change.** Pass `provider=` to `GenerationRequest`, `VariationGenerationRequest`,
+  `generate_midi`, and `generate_variations`. Choose `OpenAI`, `Google`, `Anthropic`,
+  or `Ollama`. Hosted model IDs must be registered under the selected provider.
+  Only explicit Ollama requests check the configured Ollama host. Removed the
+  `storage.get_provider_for_model` inference helper.
 
 ## [0.19.0] - 2026-12-16
 

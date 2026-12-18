@@ -74,6 +74,7 @@ def test_generate_midi_reports_progress_and_returns_result(engine, midi_result, 
 
     [call] = engine.generate.call_args_list
     [request] = call.args
+    assert request.provider == "Google"
     assert request.model == script.MODEL
     assert request.description == script.DESCRIPTION
     assert request.effort == "low"
@@ -93,6 +94,7 @@ def test_generate_variations_reports_batch_and_progress(engine, batch_result, ca
     [request] = call.args
     assert request.count == 4
     assert (request.effort, request.use_thinking) == ("low", True)
+    assert request.provider == "Google"
     assert request.model == script.MODEL
     assert not request.render_audio
 
@@ -124,7 +126,16 @@ def test_paid_example_cli_passes_request_options(
     batch_result,
 ):
     script = SCRIPTS_ROOT / f"{name}.py"
-    argv = [str(script), "gpt-6-sol", "--effort", effort, "--render-audio", audio_flag]
+    argv = [
+        str(script),
+        "gpt-6-sol",
+        "--provider",
+        "OpenAI",
+        "--effort",
+        effort,
+        "--render-audio",
+        audio_flag,
+    ]
     generate = engine.generate
     generate.return_value = midi_result
     if name == "generate_variations":
@@ -139,6 +150,7 @@ def test_paid_example_cli_passes_request_options(
 
     generate.assert_called_once()
     [request] = generate.call_args.args
+    assert request.provider == "OpenAI"
     assert request.model == "gpt-6-sol"
     assert (request.effort, request.use_thinking) == (expected_effort, thinking)
     assert request.render_audio is render_audio
@@ -152,7 +164,7 @@ def test_effort_sweep_attempts_every_advertised_effort_after_failure(
     monkeypatch.syspath_prepend(str(SCRIPTS_ROOT))
     script = load_script("generate_midi_efforts")
     efforts = ["none", "low", "high"]
-    metadata = {"models": {"provider": {"example-model": {"effort_options": efforts}}}}
+    metadata = {"models": {"OpenAI": {"gpt-6-sol": {"effort_options": efforts}}}}
     monkeypatch.setattr(script, "get_model_info", lambda: metadata)
     engine.generate.side_effect = [
         RuntimeError("provider failure"),
@@ -162,14 +174,24 @@ def test_effort_sweep_attempts_every_advertised_effort_after_failure(
 
     with pytest.raises(SystemExit) as error:
         script.main(
-            ["example-model", "--workers", "1", "--render-audio", "true"], engine=engine
+            [
+                "gpt-6-sol",
+                "--provider",
+                "OpenAI",
+                "--workers",
+                "1",
+                "--render-audio",
+                "true",
+            ],
+            engine=engine,
         )
 
     assert error.value.code == 1
     requests = [call.args[0] for call in engine.generate.call_args_list]
     assert sorted(request.effort for request in requests) == sorted(efforts)
     assert all(
-        request.model == "example-model"
+        request.provider == "OpenAI"
+        and request.model == "gpt-6-sol"
         and request.use_thinking
         and request.render_audio
         for request in requests
