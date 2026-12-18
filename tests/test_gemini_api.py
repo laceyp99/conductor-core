@@ -14,6 +14,12 @@ MISSING = (None, None, None, None)
     [
         pytest.param(FLASH, (1000, 200, None, 400), 2460, id="reported-cache-reads"),
         pytest.param(
+            "gemini-helium",
+            (6000, 200, 300, 5000),
+            5625,
+            id="helium-implicit-cache-and-thinking",
+        ),
+        pytest.param(
             "gemini-4-neon",
             (250_000, 100, None, 0),
             751_500,

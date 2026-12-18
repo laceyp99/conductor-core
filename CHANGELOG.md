@@ -8,6 +8,16 @@ while its public API is still in initial development.
 
 ## [Unreleased]
 
+## [0.21.1] - 2026-12-18
+
+### Added
+
+- Google Gemini Helium (`gemini-helium`) supports five thinking levels from
+  `minimal` through `xhigh` and up to 65,536 output tokens per synchronous
+  request. Turning thinking off selects `minimal`. Core omits temperature
+  and accounts for implicit cache discounts and thinking tokens. Rate limits
+  use Core's Google Tier 1 defaults. Check your project's quotas in AI Studio.
+
 ## [0.21.0] - 2026-12-18
 
 ### Added
