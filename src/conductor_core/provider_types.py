@@ -9,7 +9,7 @@ from typing import Literal
 
 from typing_extensions import TypedDict
 
-ProviderId = Literal["OpenAI", "Anthropic", "Google", "Ollama"]
+ProviderId = Literal["OpenAI", "Anthropic", "Google", "Ollama", "OpenRouter"]
 """Display name of a provider Core can route to.
 
 This is a checker-facing type. It adds no runtime validation, so persisted or

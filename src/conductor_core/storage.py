@@ -142,7 +142,7 @@ class GenerationMetadata(BaseModel):
         key: Musical key (C, D, etc.).
         scale: Major or minor.
         model: Model name used for generation.
-        provider: API provider (OpenAI, Anthropic, Google, Ollama).
+        provider: API provider (OpenAI, Anthropic, Google, Ollama, OpenRouter).
         temperature: Temperature setting used.
         use_thinking: Whether reasoning was requested. None means not recorded.
         effort: Requested reasoning effort. None means not recorded.

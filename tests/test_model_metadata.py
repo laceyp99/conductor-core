@@ -49,12 +49,7 @@ def test_selectable_cloud_models_have_normalized_rate_limits():
             rate_limits = model_config["rate_limits"]
             assert set(rate_limits) == {"RPM", "TPM", "RPD"}, f"{provider}/{model}"
 
-            rpm = rate_limits["RPM"]
-            assert isinstance(rpm, int), f"{provider}/{model}"
-            assert not isinstance(rpm, bool), f"{provider}/{model}"
-            assert rpm > 0, f"{provider}/{model}"
-
-            for field in ("TPM", "RPD"):
+            for field in ("RPM", "TPM", "RPD"):
                 value = rate_limits[field]
                 assert value is None or (
                     isinstance(value, int) and not isinstance(value, bool) and value > 0
@@ -94,7 +89,6 @@ def test_model_metadata_rejects_non_boolean_always_on_adaptive_thinking():
     ("rate_limits", "message"),
     [
         ({"TPM": None, "RPD": None}, "must contain exactly"),
-        ({"RPM": None, "TPM": None, "RPD": None}, "RPM must be"),
         ({"RPM": 0, "TPM": None, "RPD": None}, "RPM must be"),
         ({"RPM": True, "TPM": None, "RPD": None}, "RPM must be"),
         ({"RPM": 1, "TPM": 0, "RPD": None}, "TPM must be"),

@@ -270,8 +270,8 @@ metadata request fails, Core reports an inspection error.
 ## Rate-limit metadata
 
 Packaged cloud models expose `RPM`, `TPM`, and `RPD`. `RPM` is a conservative
-positive-integer baseline for the lowest generally supported account tier.
-`TPM` and `RPD` are positive integers when a comparable baseline is recorded
+baseline for the lowest generally supported account tier, or `null` for
+OpenRouter models. `TPM` and `RPD` are positive integers when a comparable baseline is recorded
 and `null` when unknown, unlimited, or not consistently representable. Metadata
 alone does not distinguish unknown from unlimited; consumers should verify
 active account quotas before scheduling requests. See Google's
@@ -300,8 +300,12 @@ key is missing or blank. Authentication failures raise
 `ProviderAuthenticationError`; other SDK failures use the public
 `ProviderError` hierarchy and identify the provider and operation.
 
-Core owns the SDK clients it creates for OpenAI, Anthropic, and Google loop
-and variation requests. It closes each client on success and on failure.
+Core owns the SDK clients it creates for OpenAI, Anthropic, Google, and
+OpenRouter loop and variation requests. It closes each client on success and
+on failure.
+
+OpenRouter rejects a request when none of its hosts supports every setting
+sent, and Core raises `ProviderRequestError` with OpenRouter's message.
 
 Anthropic loop and variation generation requires the terminal `message_stop` event. If the stream ends before that event, Core raises `ProviderConnectionError` with `operation="stream"`, even if valid music has already arrived. The incomplete response is not returned as a successful generation with an unconfirmed cost. The response and client are still closed. Core does not automatically retry this failure. The interrupted request may already have incurred charges, and retrying may produce different music.
 

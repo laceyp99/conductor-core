@@ -25,7 +25,7 @@ from conductor_core.errors import (
     ProviderResponseError,
     ProviderTimeoutError,
 )
-from conductor_core.provider_types import ProviderMessage
+from conductor_core.provider_types import ProviderId, ProviderMessage
 from conductor_core.providers._output import output_error, validate_output
 from conductor_core.providers._reasoning import _resolve_discrete_effort
 from conductor_core.providers._variations import VariationCollection
@@ -86,17 +86,19 @@ def _reasoning_params(effort: str) -> Reasoning:
     return {"effort": cast("ReasoningEffort", effort), "summary": "auto"}
 
 
-def _raise_openai_error(exc: Exception, operation: str) -> NoReturn:
+def _raise_openai_error(
+    exc: Exception, operation: str, provider: ProviderId = "OpenAI"
+) -> NoReturn:
     if isinstance(exc, AuthenticationError):
-        error = ProviderAuthenticationError("OpenAI", str(exc), operation=operation)
+        error = ProviderAuthenticationError(provider, str(exc), operation=operation)
     elif isinstance(exc, RateLimitError):
-        error = ProviderRateLimitError("OpenAI", str(exc), operation=operation)
+        error = ProviderRateLimitError(provider, str(exc), operation=operation)
     elif isinstance(exc, APITimeoutError):
-        error = ProviderTimeoutError("OpenAI", str(exc), operation=operation)
+        error = ProviderTimeoutError(provider, str(exc), operation=operation)
     elif isinstance(exc, APIConnectionError):
-        error = ProviderConnectionError("OpenAI", str(exc), operation=operation)
+        error = ProviderConnectionError(provider, str(exc), operation=operation)
     else:
-        error = ProviderRequestError("OpenAI", str(exc), operation=operation)
+        error = ProviderRequestError(provider, str(exc), operation=operation)
     raise error from exc
 
 

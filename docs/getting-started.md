@@ -10,16 +10,17 @@ FluidSynth and FFmpeg installed separately.
 === "uv"
 
     ```powershell
-    uv add "conductor-core[providers] @ git+https://github.com/laceyp99/conductor-core.git@v0.20.0"
+    uv add "conductor-core[providers] @ git+https://github.com/laceyp99/conductor-core.git@v0.21.0"
     ```
 
 === "pip"
 
     ```powershell
-    python -m pip install "conductor-core[providers] @ git+https://github.com/laceyp99/conductor-core.git@v0.20.0"
+    python -m pip install "conductor-core[providers] @ git+https://github.com/laceyp99/conductor-core.git@v0.21.0"
     ```
 
-Provider extras are `openai`, `anthropic`, `google`, and `ollama`. 
+Provider extras are `openai`, `anthropic`, `google`, and `ollama`. OpenRouter
+uses the `openai` extra.
 
 Extras can be combined to install several providers.
 See [Audio previews](artifacts-and-audio.md#audio-previews) for external tools,
@@ -68,6 +69,7 @@ config = EngineConfig.from_defaults(
         openai_api_key="...",
         google_api_key="...",
         anthropic_api_key="...",
+        openrouter_api_key="...",
         ollama_host="http://localhost:11434",
     ),
 )
@@ -80,12 +82,13 @@ variables:
 OPENAI_API_KEY="..."
 GEMINI_API_KEY="..."
 ANTHROPIC_API_KEY="..."
+OPENROUTER_API_KEY="..."
 OLLAMA_API_HOST_ADDRESS="http://localhost:11434"
 ```
 
 Pass `provider=` and `model=` together on both `GenerationRequest` and
-`VariationGenerationRequest`. Choose `"OpenAI"`, `"Google"`, `"Anthropic"`, or
-`"Ollama"`. Core only looks for the model on the selected provider.
+`VariationGenerationRequest`. Choose `"OpenAI"`, `"Google"`, `"Anthropic"`,
+`"OpenRouter"`, or `"Ollama"`. Core only looks for the model on the selected provider.
 
 Inspect models
 and capabilities without contacting a provider with:

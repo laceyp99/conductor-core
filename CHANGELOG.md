@@ -8,6 +8,21 @@ while its public API is still in initial development.
 
 ## [Unreleased]
 
+## [0.21.0] - 2026-12-18
+
+### Added
+
+- OpenRouter as a provider, with 17 models from Alibaba, DeepSeek, Moonshot,
+  Z.ai, MiniMax, xAI, and NVIDIA. Pass `provider="OpenRouter"` with the
+  OpenRouter model ID, such as `deepseek/deepseek-v4.1-flash-1214`, and supply
+  the key with `ProviderCredentials.openrouter_api_key` or `OPENROUTER_API_KEY`.
+- `max` reasoning effort for `claude-sonnet-4-6`.
+
+### Changed
+
+- Model metadata `rate_limits.RPM` can be `null`, as it is for OpenRouter
+  models, which have no documented request limit.
+
 ## [0.20.0] - 2026-12-18
 
 ### Changed

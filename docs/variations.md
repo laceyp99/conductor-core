@@ -35,7 +35,7 @@ for item in result.items:
 `count` defaults to 4. `validate_variation_count()` and the request constructor
 accept only integers from 2 through 8; booleans, floats, and strings are not
 coerced. Core sends one shared brief and count to the selected OpenAI,
-Anthropic, Google, or Ollama adapter. The provider returns one internal JSON
+Anthropic, Google, Ollama, or OpenRouter adapter. The provider returns one internal JSON
 object with an ordered `variations` array, allowing later items to follow the
 earlier output context. Provider SDK objects never enter the public result.
 
