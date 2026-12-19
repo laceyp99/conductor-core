@@ -1072,24 +1072,36 @@ def _new_audio_path(directory: str) -> str:
     raise RuntimeError("Unable to allocate a unique audio file name")
 
 
-def _remove_replaced_audio(directory: str, *, keep: str) -> None:
-    """Delete Core audio files other than ``keep``, including earlier leftovers.
+_AUDIO_STAGE_PREFIX = ".audio-stage-"
+
+
+def _remove_stale_audio(directory: str, *, keep_audio: str, keep_stage: str) -> None:
+    """Remove superseded MP3s and abandoned stages after metadata promotion.
 
     A file that cannot be deleted, such as one a player holds open on Windows,
     is logged and retried on the next commit.
     """
-    kept = os.path.basename(keep)
+    kept = {os.path.basename(keep_audio), os.path.basename(keep_stage)}
     try:
         names = os.listdir(directory)
     except OSError:
         logger.warning("Could not list replaced audio in %s", directory, exc_info=True)
         return
     for name in names:
-        if name == kept or not _AUDIO_NAME.fullmatch(name):
+        if name in kept:
             continue
         path = os.path.join(directory, name)
         try:
-            os.unlink(path)
+            if _AUDIO_NAME.fullmatch(name):
+                os.unlink(path)
+            elif name.startswith(_AUDIO_STAGE_PREFIX):
+                info = os.lstat(path)
+                # Never descend into a link or Windows junction.
+                if stat.S_ISDIR(info.st_mode) and not (
+                    getattr(info, "st_file_attributes", 0)
+                    & getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0)
+                ):
+                    shutil.rmtree(path)
         except OSError:
             logger.warning("Could not remove replaced audio %s", path, exc_info=True)
 
@@ -1134,7 +1146,7 @@ class GenerationAudioStage:
         try:
             _load_generation_metadata(self._root, self._workspace.id)
             self._directory = tempfile.mkdtemp(
-                prefix=".audio-stage-", dir=self._workspace.directory
+                prefix=_AUDIO_STAGE_PREFIX, dir=self._workspace.directory
             )
             self._active = True
             return self
@@ -1200,14 +1212,15 @@ class GenerationAudioStage:
             try:
                 os.unlink(audio_path)
             except OSError as rollback_error:
-                # Keep the disposable stage directory; rollback_error.filename
-                # names the unreferenced MP3, which the next commit sweeps.
+                # The next successful commit sweeps both the stage and orphan MP3.
                 self._recovery_required = True
                 raise AudioCommitRecoveryError(
                     commit_error, rollback_error, self._directory
                 ) from commit_error
             raise
-        _remove_replaced_audio(self._workspace.directory, keep=audio_path)
+        _remove_stale_audio(
+            self._workspace.directory, keep_audio=audio_path, keep_stage=self._directory
+        )
         return updated
 
 
