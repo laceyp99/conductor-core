@@ -197,6 +197,15 @@ the name in `audio_path`; `null` means no audio, even if a stray `loop.mp3` is o
 disk. A name Core does not write, such as a hand-edited `song.mp3`, is logged
 and ignored, so the generation loads without audio.
 
+`get_generation()` and `load_history()` report `GenerationMetadata.audio_status`
+at load time. Core leaves this field out of `metadata.json`.
+
+| `audio_status` | Meaning | `audio_path` |
+| --- | --- | --- |
+| `present` | The saved MP3 exists. | Absolute path |
+| `missing` | The saved MP3 is gone. Core keeps the saved `soundfont` filename for re-rendering. | `None` |
+| `not_rendered` | No recognized audio name was saved. This includes skipped and failed renders. | `None` |
+
 Context exit cleans up after success, abandonment, or confirmed rollback. Cleanup
 errors are logged and never change a successful result or mask the original
 failure. Recovery-required contexts preserve their directory. A stage is

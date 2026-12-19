@@ -232,6 +232,7 @@ def test_finalize_generation_persists_metadata_for_direct_written_artifacts(
     assert metadata.cost == 1.5
     assert metadata.midi_path == str(gen_dir / "loop.mid")
     assert metadata.audio_path == str(gen_dir / "loop.mp3")
+    assert metadata.audio_status == "present"
     assert metadata.messages_path == str(gen_dir / "messages.json")
     assert metadata.soundfont == "FM-Piano1-20190916.sf2"
     assert loaded_metadata == metadata
@@ -314,6 +315,9 @@ def test_finalize_generation_discards_audio_after_reported_render_failure(
     )
 
     assert metadata.audio_path is None
+    assert metadata.audio_status == "not_rendered"
+    assert history.get_generation(workspace.id) == metadata
+    assert history.load_history() == [metadata]
     assert metadata.soundfont is None
     assert not Path(workspace.audio_path).exists()
 
@@ -549,9 +553,8 @@ def test_load_history_skips_missing_midi_and_preserves_valid_neighbors(
     } == remaining_files
 
 
-def test_load_history_allows_missing_optional_artifacts(tmp_path, monkeypatch):
+def test_load_history_allows_missing_optional_artifacts(tmp_path):
     store = history.FilesystemArtifactStore(tmp_path / "generations")
-    monkeypatch.setattr(history, "_generate_id", lambda: "fixed_id")
     workspace = store.create_generation_workspace()
     _write_binary_file(Path(workspace.midi_path), b"midi")
     _write_binary_file(Path(workspace.audio_path), b"audio")
@@ -570,7 +573,16 @@ def test_load_history_allows_missing_optional_artifacts(tmp_path, monkeypatch):
     assert loaded[0].midi_path == workspace.midi_path
     assert loaded[0].audio_path is None
     assert loaded[0].messages_path is None
-    assert loaded[0].soundfont is None
+    assert loaded[0].audio_status == "missing"
+    assert loaded[0].soundfont == "soundfont.sf2"
+    assert store.get_generation(workspace.id) == loaded[0]
+
+    with store.stage_generation_audio(workspace.id) as stage:
+        Path(stage.path).write_bytes(b"restored")
+        restored = stage.commit(soundfont=loaded[0].soundfont)
+    assert restored.audio_status == "present"
+    assert store.get_generation(workspace.id) == restored
+    assert "audio_status" not in json.loads(Path(workspace.metadata_path).read_text())
 
 
 def test_retention_skips_mismatched_metadata_id_without_deleting_other_generation(
@@ -623,6 +635,7 @@ def test_copied_history_reconstructs_artifact_paths_under_new_root(
     stored = json.loads(stored_text)
     assert stored["midi_path"] == "loop.mid"
     assert stored["audio_path"] == "loop.mp3"
+    assert "audio_status" not in stored
     assert stored["messages_path"] == "messages.json"
 
     destination_root = tmp_path / "destination"
@@ -635,6 +648,7 @@ def test_copied_history_reconstructs_artifact_paths_under_new_root(
 
     assert loaded.midi_path == str(generation_dir / "loop.mid")
     assert loaded.audio_path == str(generation_dir / "loop.mp3")
+    assert loaded.audio_status == "present"
     assert loaded.messages_path == str(generation_dir / "messages.json")
     assert loaded.soundfont == "soundfont.sf2"
     assert destination_store.get_generation("fixed_id") == loaded

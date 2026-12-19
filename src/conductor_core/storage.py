@@ -148,9 +148,11 @@ class GenerationMetadata(BaseModel):
         effort: Requested reasoning effort. None means not recorded.
         cost: API cost if available.
         midi_path: Path to the MIDI file.
-        audio_path: Path to the audio file (None if synthesis failed).
+        audio_path: Path to the audio file, or None when unavailable.
+        audio_status: Audio availability at load or save time, excluded from storage.
         messages_path: Path to the provider message history file.
-        soundfont: SoundFont filename used to render the audio file.
+        soundfont: SoundFont filename the saved audio was rendered with, kept even
+            if that audio file is missing.
     """
 
     id: str
@@ -166,6 +168,12 @@ class GenerationMetadata(BaseModel):
     cost: float | None = None
     midi_path: str
     audio_path: str | None = None
+    audio_status: Literal["present", "missing", "not_rendered"] = Field(
+        default_factory=lambda data: (
+            "present" if data["audio_path"] else "not_rendered"
+        ),
+        exclude=True,
+    )
     messages_path: str | None = None
     soundfont: str | None = None
 
@@ -845,8 +853,11 @@ def _load_generation_metadata(
     metadata.midi_path = midi_path
     metadata.audio_path = audio_path
     metadata.messages_path = messages_path
-    if audio_path is None:
+    if audio_name is None:
+        metadata.audio_status = "not_rendered"
         metadata.soundfont = None
+    else:
+        metadata.audio_status = "present" if audio_path else "missing"
     return metadata
 
 
@@ -1173,6 +1184,7 @@ class GenerationAudioStage:
         updated = metadata.model_copy(
             update={
                 "audio_path": audio_path,
+                "audio_status": "present",
                 "soundfont": _soundfont_name(soundfont),
             }
         )
