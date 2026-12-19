@@ -16,6 +16,7 @@ class AudioCommitRecoveryError(OSError):
 
     ``recovery_directory`` is the retained, disposable stage directory.
     ``rollback_error.filename`` names the unreferenced new MP3.
+    The next successful audio commit for this generation attempts to remove both.
     """
 
     def __init__(

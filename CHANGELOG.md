@@ -8,6 +8,23 @@ while its public API is still in initial development.
 
 ## [Unreleased]
 
+## [0.22.0] - 2026-12-19
+
+### Added
+
+- `GenerationMetadata.audio_status` distinguishes a saved MP3 that is
+  `present` or `missing` from a generation with no saved audio (`not_rendered`).
+
+### Changed
+
+- History keeps the saved SoundFont filename when the MP3 is missing, so
+  callers can reuse it when re-rendering.
+
+### Fixed
+
+- A successful audio re-render now cleans up temporary directories left by
+  interrupted renders or failed rollbacks for the same generation.
+
 ## [0.21.1] - 2026-12-18
 
 ### Added

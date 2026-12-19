@@ -1,4 +1,6 @@
 import json
+import os
+import subprocess
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -127,6 +129,8 @@ def test_metadata_replace_failure_restores_previous_state(
     saved_generation, monkeypatch, prior_audio
 ):
     store, directory, original = saved_generation
+    stale = directory / ".audio-stage-previous"
+    stale.mkdir()
     audio = directory / "loop.mp3"
     if not prior_audio:
         audio.unlink()
@@ -151,6 +155,7 @@ def test_metadata_replace_failure_restores_previous_state(
             stage.commit(soundfont="new.sf2")
         assert caught.value is failure
     assert (directory / "metadata.json").read_bytes() == original_bytes
+    assert stale.is_dir()
     assert audio.exists() is prior_audio
     if prior_audio:
         assert audio.read_bytes() == b"old audio"
@@ -217,11 +222,86 @@ def test_rollback_failure_reports_orphaned_audio(saved_generation, monkeypatch):
 
     monkeypatch.undo()
     with store.stage_generation_audio("saved") as stage:
+        assert stage_directory.is_dir()
         Path(stage.path).write_bytes(b"retry audio")
         retried = stage.commit(soundfont="new.sf2")
+    assert not stage_directory.exists()
     assert [path.name for path in directory.glob("*.mp3")] == [
         Path(retried.audio_path).name
     ]
+
+
+def test_commit_removes_abandoned_stages_but_keeps_active_stage_until_exit(
+    saved_generation,
+):
+    store, directory, _ = saved_generation
+    stale = directory / ".audio-stage-previous"
+    stale.mkdir()
+    (stale / "loop.mp3").write_bytes(b"partial")
+    unrelated = directory / ".audio-stage"
+    unrelated.mkdir()
+    regular_file = directory / ".audio-stage-document"
+    regular_file.write_bytes(b"keep")
+
+    with store.stage_generation_audio("saved") as stage:
+        active = Path(stage.path).parent
+        Path(stage.path).write_bytes(b"new audio")
+        assert stale.is_dir()
+        stage.commit(soundfont=None)
+        assert not stale.exists()
+        assert active.is_dir()
+    assert not active.exists()
+    assert unrelated.is_dir()
+    assert regular_file.read_bytes() == b"keep"
+
+
+def test_commit_skips_stage_directory_links(saved_generation, tmp_path):
+    store, directory, _ = saved_generation
+    target = tmp_path / "outside"
+    target.mkdir()
+    (target / "loop.mp3").write_bytes(b"keep")
+    link = directory / ".audio-stage-external"
+    if os.name == "nt":
+        # Junctions need no Windows symlink privilege.
+        subprocess.run(
+            ["cmd", "/c", "mklink", "/J", str(link), str(target)],
+            check=True,
+            capture_output=True,
+        )
+    else:
+        link.symlink_to(target, target_is_directory=True)
+
+    with store.stage_generation_audio("saved") as stage:
+        Path(stage.path).write_bytes(b"new audio")
+        stage.commit(soundfont=None)
+    assert link.is_dir()
+    assert (target / "loop.mp3").read_bytes() == b"keep"
+
+
+def test_abandoned_stage_cleanup_failure_still_commits(
+    saved_generation, monkeypatch, caplog
+):
+    store, directory, _ = saved_generation
+    stale = directory / ".audio-stage-previous"
+    stale.mkdir()
+    rmtree = storage.shutil.rmtree
+
+    def fail_stale(path, *args, **kwargs):
+        if Path(path) == stale:
+            raise PermissionError("abandoned stage locked")
+        return rmtree(path, *args, **kwargs)
+
+    monkeypatch.setattr(storage.shutil, "rmtree", fail_stale)
+    with store.stage_generation_audio("saved") as stage:
+        Path(stage.path).write_bytes(b"new audio")
+        updated = stage.commit(soundfont=None)
+    assert store.get_generation("saved") == updated
+    assert Path(updated.audio_path).read_bytes() == b"new audio"
+    assert stale.is_dir()
+    assert any(
+        record.levelname == "WARNING" and stale.name in record.getMessage()
+        for record in caplog.records
+    )
 
 
 def test_previous_audio_delete_failure_still_commits(

@@ -148,9 +148,11 @@ class GenerationMetadata(BaseModel):
         effort: Requested reasoning effort. None means not recorded.
         cost: API cost if available.
         midi_path: Path to the MIDI file.
-        audio_path: Path to the audio file (None if synthesis failed).
+        audio_path: Path to the audio file, or None when unavailable.
+        audio_status: Audio availability at load or save time, excluded from storage.
         messages_path: Path to the provider message history file.
-        soundfont: SoundFont filename used to render the audio file.
+        soundfont: SoundFont filename the saved audio was rendered with, kept even
+            if that audio file is missing.
     """
 
     id: str
@@ -166,6 +168,11 @@ class GenerationMetadata(BaseModel):
     cost: float | None = None
     midi_path: str
     audio_path: str | None = None
+    audio_status: Literal["present", "missing", "not_rendered"] = Field(
+        default_factory=lambda data: (
+            "present" if data["audio_path"] else "not_rendered"
+        ),
+    )
     messages_path: str | None = None
     soundfont: str | None = None
 
@@ -458,7 +465,9 @@ def _prepare_metadata_file(path: str, metadata: GenerationMetadata) -> str:
     )
     try:
         with os.fdopen(file_descriptor, "w", encoding="utf-8") as metadata_file:
-            metadata_file.write(stored.model_dump_json(indent=2))
+            metadata_file.write(
+                stored.model_dump_json(indent=2, exclude={"audio_status"})
+            )
     except BaseException:
         _cleanup_temporary_file(temporary_path)
         raise
@@ -845,8 +854,11 @@ def _load_generation_metadata(
     metadata.midi_path = midi_path
     metadata.audio_path = audio_path
     metadata.messages_path = messages_path
-    if audio_path is None:
+    if audio_name is None:
+        metadata.audio_status = "not_rendered"
         metadata.soundfont = None
+    else:
+        metadata.audio_status = "present" if audio_path else "missing"
     return metadata
 
 
@@ -1061,24 +1073,36 @@ def _new_audio_path(directory: str) -> str:
     raise RuntimeError("Unable to allocate a unique audio file name")
 
 
-def _remove_replaced_audio(directory: str, *, keep: str) -> None:
-    """Delete Core audio files other than ``keep``, including earlier leftovers.
+_AUDIO_STAGE_PREFIX = ".audio-stage-"
+
+
+def _remove_stale_audio(directory: str, *, keep_audio: str, keep_stage: str) -> None:
+    """Remove superseded MP3s and abandoned stages after metadata promotion.
 
     A file that cannot be deleted, such as one a player holds open on Windows,
     is logged and retried on the next commit.
     """
-    kept = os.path.basename(keep)
+    kept = {os.path.basename(keep_audio), os.path.basename(keep_stage)}
     try:
         names = os.listdir(directory)
     except OSError:
         logger.warning("Could not list replaced audio in %s", directory, exc_info=True)
         return
     for name in names:
-        if name == kept or not _AUDIO_NAME.fullmatch(name):
+        if name in kept:
             continue
         path = os.path.join(directory, name)
         try:
-            os.unlink(path)
+            if _AUDIO_NAME.fullmatch(name):
+                os.unlink(path)
+            elif name.startswith(_AUDIO_STAGE_PREFIX):
+                info = os.lstat(path)
+                # Never descend into a link or Windows junction.
+                if stat.S_ISDIR(info.st_mode) and not (
+                    getattr(info, "st_file_attributes", 0)
+                    & getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0)
+                ):
+                    shutil.rmtree(path)
         except OSError:
             logger.warning("Could not remove replaced audio %s", path, exc_info=True)
 
@@ -1123,7 +1147,7 @@ class GenerationAudioStage:
         try:
             _load_generation_metadata(self._root, self._workspace.id)
             self._directory = tempfile.mkdtemp(
-                prefix=".audio-stage-", dir=self._workspace.directory
+                prefix=_AUDIO_STAGE_PREFIX, dir=self._workspace.directory
             )
             self._active = True
             return self
@@ -1173,6 +1197,7 @@ class GenerationAudioStage:
         updated = metadata.model_copy(
             update={
                 "audio_path": audio_path,
+                "audio_status": "present",
                 "soundfont": _soundfont_name(soundfont),
             }
         )
@@ -1188,14 +1213,15 @@ class GenerationAudioStage:
             try:
                 os.unlink(audio_path)
             except OSError as rollback_error:
-                # Keep the disposable stage directory; rollback_error.filename
-                # names the unreferenced MP3, which the next commit sweeps.
+                # The next successful commit sweeps both the stage and orphan MP3.
                 self._recovery_required = True
                 raise AudioCommitRecoveryError(
                     commit_error, rollback_error, self._directory
                 ) from commit_error
             raise
-        _remove_replaced_audio(self._workspace.directory, keep=audio_path)
+        _remove_stale_audio(
+            self._workspace.directory, keep_audio=audio_path, keep_stage=self._directory
+        )
         return updated
 
 

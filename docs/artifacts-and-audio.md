@@ -177,9 +177,10 @@ Before promotion, it prepares metadata. It moves the staged MP3 to its new name
 beside the saved files, then replaces metadata. The previous MP3 is untouched
 until the metadata replacement succeeds; Core then deletes every other Core
 audio file in the generation directory, including leftovers from earlier
-commits. If a delete fails, such as for a file a player holds open, Core logs a
-warning, keeps that file for the next commit to retry, and the commit still
-succeeds. On a caught metadata promotion `OSError`, Core removes the new MP3,
+commits. It also removes abandoned `.audio-stage-*` directories from interrupted
+renders and earlier recovery errors. The current stage stays until context exit.
+If cleanup fails, Core logs a warning and retries on the next successful commit.
+On a caught metadata promotion `OSError`, Core removes the new MP3,
 the original error propagates, and the caller can retain its previous UI state.
 Preparation and audio promotion failures leave the saved pair unchanged.
 
@@ -190,12 +191,24 @@ original commit error. The saved audio and metadata are still unchanged.
 `rollback_error.filename` names the unreferenced new MP3 left in the generation
 directory; the next successful commit removes it, and deleting the generation
 removes it too. `recovery_directory` is the retained stage directory, holding
-only the prepared metadata that was never promoted. It is safe to delete.
+only the prepared metadata that was never promoted. It is safe to delete and
+may disappear on the next successful audio commit for this generation.
 
 When loading, metadata decides which audio file a generation has. Core follows
 the name in `audio_path`; `null` means no audio, even if a stray `loop.mp3` is on
 disk. A name Core does not write, such as a hand-edited `song.mp3`, is logged
 and ignored, so the generation loads without audio.
+
+`get_generation()` and `load_history()` report `GenerationMetadata.audio_status`
+at load time. Client calls to `model_dump()` and `model_dump_json()` include
+this snapshot. Core omits it from `metadata.json` and checks the MP3 again
+each time it loads the generation.
+
+| `audio_status` | Meaning | `audio_path` |
+| --- | --- | --- |
+| `present` | The saved MP3 exists. | Absolute path |
+| `missing` | The saved MP3 is gone. Core keeps the saved `soundfont` filename for re-rendering. | `None` |
+| `not_rendered` | No recognized audio name was saved. This includes skipped and failed renders. | `None` |
 
 Context exit cleans up after success, abandonment, or confirmed rollback. Cleanup
 errors are logged and never change a successful result or mask the original
@@ -209,9 +222,10 @@ root and generation ID, including across separate store instances and the
 module-level helper. The reservation lasts for the entire context, including
 rendering. Overlapping updates raise `AudioUpdateInProgressError` immediately.
 Import it from `conductor_core`; it subclasses `RuntimeError`, so callers
-can distinguish a busy generation from stage misuse. This does not
-coordinate other processes, direct file writes, generation deletion, or retention;
-consumers must prevent those operations from racing an audio update. The guarantee
+can distinguish a busy generation from stage misuse. Consumers must prevent
+overlapping audio updates to the same generation across processes. Otherwise,
+one process can delete another's active stage. Consumers must also prevent direct
+file writes, generation deletion, or retention from racing an audio update. The guarantee
 covers caught filesystem errors, not process crashes or atomic visibility across
 two files. A reader holding metadata from before a commit can briefly find its
 audio file already deleted.
