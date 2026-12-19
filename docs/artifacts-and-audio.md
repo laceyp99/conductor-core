@@ -200,7 +200,9 @@ disk. A name Core does not write, such as a hand-edited `song.mp3`, is logged
 and ignored, so the generation loads without audio.
 
 `get_generation()` and `load_history()` report `GenerationMetadata.audio_status`
-at load time. Core leaves this field out of `metadata.json`.
+at load time. Client calls to `model_dump()` and `model_dump_json()` include
+this snapshot. Core omits it from `metadata.json` and checks the MP3 again
+each time it loads the generation.
 
 | `audio_status` | Meaning | `audio_path` |
 | --- | --- | --- |

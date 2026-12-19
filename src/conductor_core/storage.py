@@ -172,7 +172,6 @@ class GenerationMetadata(BaseModel):
         default_factory=lambda data: (
             "present" if data["audio_path"] else "not_rendered"
         ),
-        exclude=True,
     )
     messages_path: str | None = None
     soundfont: str | None = None
@@ -466,7 +465,9 @@ def _prepare_metadata_file(path: str, metadata: GenerationMetadata) -> str:
     )
     try:
         with os.fdopen(file_descriptor, "w", encoding="utf-8") as metadata_file:
-            metadata_file.write(stored.model_dump_json(indent=2))
+            metadata_file.write(
+                stored.model_dump_json(indent=2, exclude={"audio_status"})
+            )
     except BaseException:
         _cleanup_temporary_file(temporary_path)
         raise

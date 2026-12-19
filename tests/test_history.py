@@ -574,6 +574,8 @@ def test_load_history_allows_missing_optional_artifacts(tmp_path):
     assert loaded[0].audio_path is None
     assert loaded[0].messages_path is None
     assert loaded[0].audio_status == "missing"
+    serialized = loaded[0].model_dump_json()
+    assert history.GenerationMetadata.model_validate_json(serialized) == loaded[0]
     assert loaded[0].soundfont == "soundfont.sf2"
     assert store.get_generation(workspace.id) == loaded[0]
 
