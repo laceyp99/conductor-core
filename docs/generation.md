@@ -293,6 +293,10 @@ not cancel an in-flight provider request. Annotate your callback with
 `conductor_core.ProgressCallback`; it receives one `ProgressEvent`, and Core
 ignores any value it returns.
 
+Core emits the `audio` event after saving the MIDI and history entry. If your
+callback raises at that point, the exception reaches the caller and the saved
+generation remains in history.
+
 ## Errors
 
 Hosted providers fail before constructing an SDK client when their required API

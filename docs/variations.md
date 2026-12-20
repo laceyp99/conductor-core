@@ -89,8 +89,9 @@ cost for the single provider request. Child generation metadata always has
 `cost=None`; Core never divides or duplicates the batch cost.
 
 The shared provider messages are stored once in the variation manifest. Child
-generation workspaces contain `loop.mid`, optional `loop.mp3`, and
-`metadata.json`, but no duplicate `messages.json`.
+generation workspaces contain `loop.mid`, `metadata.json`, and an optional
+`loop-<timestamp>.mp3`. Read the current preview path from
+`item.generation.audio_path`. Core omits duplicate `messages.json` files.
 
 Prompt precedence is the request's `prompt_override`, then the shared
 `EngineConfig.prompt_override`, then the packaged `variation_gen.txt` prompt.
