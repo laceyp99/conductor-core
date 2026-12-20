@@ -8,7 +8,7 @@ while its public API is still in initial development.
 
 ## [Unreleased]
 
-## [0.23.0] - 2026-12-20
+## [0.24.0] - 2026-12-20
 
 ### Added
 
@@ -21,6 +21,29 @@ while its public API is still in initial development.
 - With `render_audio=True`, Core saves MIDI and history before rendering.
   Variation batches save all items before rendering previews in parallel.
   Read the timestamped MP3 filename from `audio_path` even on the first render.
+
+## [0.23.1] - 2026-12-20
+
+### Changed
+
+- The loop generation prompt now asks for rolled chords (`roll_up`,
+  `roll_down`) or `bass_first` when the request describes them, and uses
+  `block` otherwise.
+- Chord qualities follow how the user wrote each chord: a written 7 gives a
+  seventh quality, otherwise the key's triad quality. Sevenths on diminished
+  degrees, such as `vii7` in a major key, stay `dim`.
+- Loops leave `notes` empty unless the request asks for a melody, bass line,
+  or arpeggio.
+- The longer prompt now qualifies for Anthropic prompt caching, so Anthropic
+  loop requests include a cache marker.
+
+## [0.23.0] - 2026-12-20
+
+### Changed
+
+- The `openai` and `providers` extras now require `openai>=3`. Core is tested
+  against the OpenAI 3.x SDK, which is what a fresh install resolves to; pin
+  an earlier Core release if you still need OpenAI 2.x.
 
 ## [0.22.0] - 2026-12-19
 
