@@ -36,6 +36,10 @@ def test_generation_closes_owned_client(
     monkeypatch, sample_loop, generation, outcome, sdk_name
 ):
     sdk = pytest.importorskip(sdk_name)
+    # Each selected SDK depends on httpx2; real requests keep SDK errors realistic.
+    import httpx2
+
+    request = httpx2.Request("POST", "https://provider.test")
     payload = (
         sample_loop
         if generation == "loop_gen"
@@ -46,10 +50,8 @@ def test_generation_closes_owned_client(
         client = sdk.OpenAI(api_key="unused")
         resource, method = client.responses, "parse"
         response = SimpleNamespace(output_parsed=payload, output=[], usage=None)
-        timeout = sdk.APITimeoutError(request=Mock())
+        timeout = sdk.APITimeoutError(request=request)
     elif sdk_name == "google.genai":
-        import httpx2
-
         adapter, initialize, model = (
             google,
             "initialize_gemini_client",
@@ -70,7 +72,7 @@ def test_generation_closes_owned_client(
         client = sdk.Anthropic(api_key="unused")
         resource, method = client.messages, "create"
         response = _anthropic_stream(payload)
-        timeout = sdk.APITimeoutError(request=Mock())
+        timeout = sdk.APITimeoutError(request=request)
 
     close = Mock(wraps=client.close)
     monkeypatch.setattr(client, "close", close)
