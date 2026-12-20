@@ -14,8 +14,8 @@ flowchart LR
     validation --> midi[MIDI conversion]
     midi --> storage[Artifact storage]
     storage --> result[GenerationResult]
-    midi -. render_audio .-> audio[Optional MP3 rendering]
-    audio --> storage
+    storage -. render_audio .-> audio[Optional MP3 rendering]
+    audio --> result
     audio -. failure .-> warning[Non-fatal warning]
     warning --> result
 ```

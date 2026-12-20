@@ -3,7 +3,7 @@
 import json
 import os
 from collections.abc import Callable
-from concurrent.futures import Future, ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor
 from uuid import uuid4
 
 from mido import MidiFile
@@ -21,6 +21,7 @@ from conductor_core.midi import loop_to_midi
 from conductor_core.models import Loop
 from conductor_core.storage import (
     FilesystemArtifactStore,
+    GenerationMetadata,
     GenerationWorkspace,
 )
 from conductor_core.variations import (
@@ -33,9 +34,6 @@ from conductor_core.variations import (
 
 # Synchronous progress listener. Core ignores whatever it returns.
 ProgressCallback = Callable[[ProgressEvent], object]
-
-# (audio_path, soundfont file name, warning) from one optional audio render.
-_AudioOutcome = tuple[str | None, str | None, str | None]
 
 # Renders are FluidSynth/FFmpeg subprocesses. Each loads its own copy of the
 # SoundFont, so cap concurrency to bound peak memory.
@@ -133,15 +131,6 @@ class LoopGenerationEngine:
             )
             midi.save(workspace.midi_path)
 
-            audio_path = soundfont = None
-            if request.render_audio:
-                self._emit(progress_callback, "audio", "Rendering Audio...")
-                audio_path, soundfont, audio_warning = self._render_optional_audio(
-                    workspace, request.soundfont_path
-                )
-                if audio_warning:
-                    warnings.append(audio_warning)
-
             with open(workspace.messages_path, "w", encoding="utf-8") as messages_file:
                 json.dump(provider_result.messages, messages_file, indent=2)
 
@@ -156,10 +145,14 @@ class LoopGenerationEngine:
                 use_thinking=request.use_thinking,
                 effort=request.effort,
                 cost=provider_result.cost,
-                soundfont=soundfont,
-                audio_render_succeeded=audio_path is not None,
             )
             finalized = True
+            if request.render_audio:
+                self._emit(progress_callback, "audio", "Rendering Audio...")
+                metadata, audio_warnings = self._render_optional_audio(
+                    metadata, request.soundfont_path
+                )
+                warnings.extend(audio_warnings)
             return GenerationResult(
                 generation_id=metadata.id,
                 loop=provider_result.loop,
@@ -261,11 +254,13 @@ class LoopGenerationEngine:
                 metadata,
                 progress_callback,
             )
-            result = VariationBatchResult(metadata=metadata, items=tuple(items))
             self.store.save_variation_history(
                 metadata,
-                tuple(item.generation.id for item in result.items),
+                tuple(item.generation.id for item in items),
             )
+            if request.render_audio:
+                items = self._render_variations(items, request.soundfont_path)
+            result = VariationBatchResult(metadata=metadata, items=tuple(items))
             self._emit(
                 progress_callback,
                 "variations",
@@ -293,45 +288,22 @@ class LoopGenerationEngine:
     ) -> list[VariationResult]:
         """Persist already-validated variations as ordinary generations.
 
-        Every MIDI file is written first so audio renders can run on worker
-        threads. Finalization, retention, and progress events stay on this
-        thread in provider order, so each finalize protects exactly the
-        variations finalized before it.
+        Prepare all MIDI before finalizing any variation. Finalization,
+        retention and progress events stay in provider order.
         """
         workspaces: list[GenerationWorkspace] = []
         items: list[VariationResult] = []
-        pool = (
-            ThreadPoolExecutor(
-                max_workers=min(
-                    len(loops), os.cpu_count() or 1, _MAX_AUDIO_RENDER_WORKERS
-                ),
-                thread_name_prefix="conductor-audio",
-            )
-            if request.render_audio
-            else None
-        )
         try:
-            prepared: list[
-                tuple[
-                    GenerationWorkspace, tuple[str, ...], Future[_AudioOutcome] | None
-                ]
-            ] = []
+            prepared: list[tuple[GenerationWorkspace, tuple[str, ...]]] = []
             for loop in loops:
                 workspace = self.store.create_generation_workspace()
                 workspaces.append(workspace)
                 midi = MidiFile()
                 midi_warnings = tuple(loop_to_midi(midi, loop))
                 midi.save(workspace.midi_path)
-                render = (
-                    pool.submit(
-                        self._render_optional_audio, workspace, request.soundfont_path
-                    )
-                    if pool is not None
-                    else None
-                )
-                prepared.append((workspace, midi_warnings, render))
+                prepared.append((workspace, midi_warnings))
 
-            for index, (loop, (workspace, midi_warnings, render)) in enumerate(
+            for index, (loop, (workspace, midi_warnings)) in enumerate(
                 zip(loops, prepared, strict=True)
             ):
                 self._emit(
@@ -341,9 +313,6 @@ class LoopGenerationEngine:
                     batch_id=metadata.batch_id,
                     variation_index=index,
                     status="persisting",
-                )
-                audio_path, soundfont, audio_warning = (
-                    render.result() if render is not None else (None, None, None)
                 )
                 generation = self.store.finalize_generation(
                     workspace=workspace,
@@ -356,8 +325,6 @@ class LoopGenerationEngine:
                     use_thinking=request.use_thinking,
                     effort=request.effort,
                     cost=None,
-                    soundfont=soundfont,
-                    audio_render_succeeded=audio_path is not None,
                     protected_generation_ids=(
                         *(item.generation.id for item in items),
                         workspace.id,
@@ -368,10 +335,7 @@ class LoopGenerationEngine:
                         index=index,
                         loop=loop,
                         generation=generation,
-                        warnings=(
-                            *midi_warnings,
-                            *((audio_warning,) if audio_warning else ()),
-                        ),
+                        warnings=midi_warnings,
                     )
                 )
                 self._emit(
@@ -384,59 +348,67 @@ class LoopGenerationEngine:
                 )
             return items
         finally:
-            # Renders write into the workspaces, so stop them before cleanup.
-            if pool is not None:
-                pool.shutdown(wait=True, cancel_futures=True)
             finalized_ids = {item.generation.id for item in items}
             for workspace in workspaces:
                 if workspace.id not in finalized_ids:
                     self.store.cleanup_generation_workspace(workspace)
 
+    def _render_variations(
+        self, items: list[VariationResult], soundfont_path: str | os.PathLike | None
+    ) -> list[VariationResult]:
+        def render(item: VariationResult) -> VariationResult:
+            generation, warnings = self._render_optional_audio(
+                item.generation, soundfont_path
+            )
+            return item.model_copy(
+                update={"generation": generation, "warnings": item.warnings + warnings}
+            )
+
+        with ThreadPoolExecutor(
+            max_workers=min(len(items), os.cpu_count() or 1, _MAX_AUDIO_RENDER_WORKERS),
+            thread_name_prefix="conductor-audio",
+        ) as pool:
+            return list(pool.map(render, items))
+
     def _render_optional_audio(
-        self,
-        workspace: GenerationWorkspace,
-        soundfont_path: str | os.PathLike | None,
-    ) -> _AudioOutcome:
-        """Render the workspace MIDI to MP3 without letting failures escape.
-
-        Returns ``(audio_path, soundfont, warning)``. ``soundfont`` is the
-        resolved SoundFont's file name, set only when audio was rendered.
-        ``warning`` is set only when no audio was produced.
-        """
-        audio_path = None
-        resolved_soundfont = None
-        audio_error = None
+        self, generation: GenerationMetadata, soundfont_path: str | os.PathLike | None
+    ) -> tuple[GenerationMetadata, tuple[str, ...]]:
         try:
-            selected_soundfont = (
-                soundfont_path
-                if soundfont_path is not None
-                else self.config.default_soundfont_path
-            )
-            requested_soundfont = (
-                os.fspath(selected_soundfont)
-                if selected_soundfont is not None
-                else None
-            )
-            if isinstance(requested_soundfont, bytes):
-                raise TypeError("soundfont_path must resolve to a text path, not bytes")
-            resolved_soundfont = playback.resolve_soundfont(requested_soundfont)
-            audio_path = playback.midi_to_mp3(
-                workspace.midi_path,
-                output_path=workspace.audio_path,
-                soundfont_name=resolved_soundfont or requested_soundfont,
-            )
+            return self.render_audio(generation.id, soundfont_path), ()
         except AudioRenderingError as exc:
-            audio_error = str(exc)
-        # Audio is optional, so any rendering failure becomes a warning.
-        except Exception as exc:  # noqa: BLE001
-            audio_error = (
-                f"{type(exc).__name__}: {exc}" if str(exc) else type(exc).__name__
-            )
+            warning = f"Audio rendering was skipped or failed. {exc}".rstrip()
+            return generation, (warning,)
 
-        if audio_path is None:
-            warning = "Audio rendering was skipped or failed."
-            if audio_error:
-                warning = f"{warning} {audio_error}"
-            return None, None, warning
-        soundfont = os.path.basename(resolved_soundfont) if resolved_soundfont else None
-        return audio_path, soundfont, None
+    def render_audio(
+        self, generation_id: str, soundfont_path: str | os.PathLike | None = None
+    ) -> GenerationMetadata:
+        """Render a saved generation and return its updated metadata.
+
+        Uses the current engine default unless a SoundFont is supplied.
+        Raises AudioRenderingError on lookup, rendering or commit failure,
+        including a concurrent update of this generation in this process.
+        """
+        try:
+            with self.store.stage_generation_audio(generation_id) as stage:
+                selected = (
+                    soundfont_path
+                    if soundfont_path is not None
+                    else self.config.default_soundfont_path
+                )
+                requested = os.fspath(selected) if selected is not None else None
+                if isinstance(requested, bytes):
+                    raise TypeError(
+                        "soundfont_path must resolve to a text path, not bytes"
+                    )
+                resolved = playback.resolve_soundfont(requested)
+                playback.midi_to_mp3(
+                    stage.midi_path,
+                    output_path=stage.path,
+                    soundfont_name=resolved or requested,
+                )
+                return stage.commit(soundfont=resolved)
+        except AudioRenderingError:
+            raise
+        except Exception as exc:
+            detail = f"{type(exc).__name__}: {exc}" if str(exc) else type(exc).__name__
+            raise AudioRenderingError(detail) from exc

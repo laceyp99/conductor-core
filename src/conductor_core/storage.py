@@ -1128,6 +1128,11 @@ class GenerationAudioStage:
         self._recovery_required = False
 
     @property
+    def midi_path(self) -> str:
+        """Path to the saved MIDI validated on stage entry."""
+        return self._workspace.midi_path
+
+    @property
     def path(self) -> str:
         """Render destination, available only inside the active context."""
         if not self._active or self._directory is None:

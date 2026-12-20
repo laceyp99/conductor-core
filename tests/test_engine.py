@@ -6,6 +6,7 @@ import pytest
 
 from conductor_core import (
     AudioRenderingError,
+    AudioUpdateInProgressError,
     EngineConfig,
     GenerationRequest,
     LoopGenerationEngine,
@@ -108,6 +109,13 @@ def test_engine_generates_persisted_artifacts_with_mocked_provider(
         )
 
     def fake_midi_to_mp3(midi_path, output_path=None, soundfont_name=None):
+        (saved,) = engine.store.load_history()
+        assert saved.midi_path == midi_path
+        assert Path(midi_path).is_file()
+        assert saved.audio_status == "not_rendered"
+        assert json.loads(Path(saved.messages_path).read_text(encoding="utf-8")) == [
+            {"role": "user", "content": "prompt"}
+        ]
         Path(output_path).write_bytes(b"audio")
         captured["audio"] = {
             "midi_path": midi_path,
@@ -159,7 +167,9 @@ def test_engine_generates_persisted_artifacts_with_mocked_provider(
     loaded_metadata = engine.store.get_generation(result.generation_id)
 
     assert result.midi_path == str(generation_dir / "loop.mid")
-    assert result.audio_path == str(generation_dir / "loop.mp3")
+    assert result.audio_path == loaded_metadata.audio_path
+    assert Path(result.audio_path).parent == generation_dir
+    assert result.metadata.audio_status == "present"
     assert result.metadata.soundfont == "custom.sf2"
     assert result.metadata.use_thinking is False
     assert result.metadata.effort == "medium"
@@ -299,7 +309,7 @@ def generate_audio(monkeypatch, tmp_path, sample_loop):
         EngineConfig.from_defaults(artifact_root=tmp_path / "generations")
     )
 
-    def generate(**request_options):
+    def generate(*, render_audio=True, **request_options):
         return engine.generate(
             GenerationRequest(
                 key="C",
@@ -307,12 +317,92 @@ def generate_audio(monkeypatch, tmp_path, sample_loop):
                 description="warm rhodes loop",
                 provider="OpenAI",
                 model="gpt-4o-mini",
-                render_audio=True,
+                render_audio=render_audio,
                 **request_options,
             )
         )
 
     return generate
+
+
+@pytest.fixture
+def render_engine(monkeypatch, tmp_path):
+    def render(midi_path, output_path, soundfont_name):
+        Path(output_path).write_text(soundfont_name, encoding="utf-8")
+        return output_path
+
+    monkeypatch.setattr(engine_module.playback, "resolve_soundfont", lambda name: name)
+    monkeypatch.setattr(engine_module.playback, "midi_to_mp3", render)
+    return LoopGenerationEngine(
+        EngineConfig(
+            artifact_root=tmp_path / "generations",
+            default_soundfont_path="house.sf2",
+        )
+    )
+
+
+def test_render_saved_midi_then_use_current_default(generate_audio, render_engine):
+    result = generate_audio(render_audio=False)
+    first = render_engine.render_audio(result.generation_id, Path("custom.sf2"))
+    assert first.audio_status == "present"
+    assert first.soundfont == "custom.sf2"
+    assert Path(first.audio_path).read_text(encoding="utf-8") == "custom.sf2"
+
+    updated = render_engine.render_audio(result.generation_id)
+    assert updated == render_engine.store.get_generation(result.generation_id)
+    assert updated.midi_path == result.midi_path
+    assert updated.soundfont == "house.sf2"
+    assert Path(updated.audio_path).read_text(encoding="utf-8") == "house.sf2"
+    assert result.metadata.audio_status == "not_rendered"
+
+
+def test_render_missing_generation_wraps_lookup_error(render_engine):
+    with pytest.raises(AudioRenderingError) as error:
+        render_engine.render_audio("absent")
+    assert isinstance(error.value.__cause__, FileNotFoundError)
+
+
+def test_render_rejects_overlapping_request(monkeypatch, generate_audio, render_engine):
+    result = generate_audio(render_audio=False)
+    render = engine_module.playback.midi_to_mp3
+
+    def overlap(*args, **kwargs):
+        with pytest.raises(AudioRenderingError) as error:
+            render_engine.render_audio(result.generation_id)
+        assert isinstance(error.value.__cause__, AudioUpdateInProgressError)
+        return render(*args, **kwargs)
+
+    monkeypatch.setattr(engine_module.playback, "midi_to_mp3", overlap)
+    updated = render_engine.render_audio(result.generation_id)
+    assert updated.audio_status == "present"
+
+
+@pytest.mark.parametrize("prior_audio", [False, True])
+def test_render_failure_preserves_history(
+    monkeypatch, generate_audio, render_engine, prior_audio
+):
+    result = generate_audio(render_audio=prior_audio, soundfont_path="first.sf2")
+    metadata = Path(result.midi_path).with_name("metadata.json")
+    original = metadata.read_bytes()
+    failure = OSError("encoder failed")
+
+    def fail_render(midi_path, output_path, soundfont_name):
+        Path(output_path).write_bytes(b"partial")
+        raise failure
+
+    monkeypatch.setattr(engine_module.playback, "midi_to_mp3", fail_render)
+    with pytest.raises(AudioRenderingError, match="encoder failed") as error:
+        render_engine.render_audio(result.generation_id)
+
+    assert error.value.__cause__ is failure
+    assert metadata.read_bytes() == original
+    assert Path(result.midi_path).is_file()
+    saved = render_engine.store.get_generation(result.generation_id)
+    assert saved.audio_status == ("present" if prior_audio else "not_rendered")
+    if prior_audio:
+        assert Path(saved.audio_path).read_text(encoding="utf-8") == "first.sf2"
+    else:
+        assert saved.audio_path is None
 
 
 def test_engine_records_resolved_default_soundfont(
@@ -439,7 +529,7 @@ def test_engine_discards_partial_audio_when_renderer_reports_failure(
     assert result.audio_path is None
     assert result.metadata.audio_path is None
     assert result.metadata.soundfont is None
-    assert not (generation_dir / "loop.mp3").exists()
+    assert not list(generation_dir.rglob("*.mp3"))
 
 
 def test_engine_preserves_midi_when_soundfont_resolution_raises(
