@@ -8,10 +8,12 @@ Storage structure:
     ~/.conductor/core/generations/
         gen_<timestamp>/
             loop.mid        # Generated MIDI file
-            loop.mp3        # Rendered audio (if available); a re-render saves
-                            # it as loop-<timestamp>.mp3
+            loop-<timestamp>.mp3  # Optional engine preview
             messages.json   # Provider message history (if available)
             metadata.json   # Generation parameters and info
+
+Older generations and direct finalize_generation calls may use loop.mp3.
+Read the current preview path from GenerationMetadata.audio_path.
 """
 
 import json
@@ -1126,6 +1128,11 @@ class GenerationAudioStage:
         self._entered = False
         self._used = False
         self._recovery_required = False
+
+    @property
+    def midi_path(self) -> str:
+        """Path to the saved MIDI validated on stage entry."""
+        return self._workspace.midi_path
 
     @property
     def path(self) -> str:

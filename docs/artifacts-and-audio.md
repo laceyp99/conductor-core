@@ -10,8 +10,7 @@ Core stores durable history under one predictable Conductor suite root:
     generations/
       gen_<id>/
         loop.mid
-        loop.mp3          # only when audio rendering succeeds; a re-render
-                          # saves loop-<timestamp>.mp3 instead
+        loop-<timestamp>.mp3  # when the engine renders audio
         messages.json     # when provider messages are available
         metadata.json     # artifact paths stored as relative file names
       variations/
@@ -126,6 +125,31 @@ in `conductor_core.playback`. Rendered audio is trimmed to the MIDI endpoint;
 SoundFont release tails are intentionally excluded so the preview duration
 matches the loop boundary.
 
+### Render a saved generation
+
+To show MIDI immediately, leave `render_audio=False` and call
+`engine.render_audio()` when the client wants a preview. The same call replaces
+an existing preview and returns updated `GenerationMetadata`.
+
+```python
+from conductor_core import AudioRenderingError
+
+result = engine.generate(request)
+print(result.midi_path)
+try:
+    updated = engine.render_audio(result.generation_id)
+except AudioRenderingError as exc:
+    print(f"Preview unavailable: {exc}")
+else:
+    print(updated.audio_path)
+```
+
+The call is synchronous. The client decides whether to keep rendering after a
+user stops waiting. Pass `soundfont_path` to override the current engine default.
+Lookup, rendering, and commit failures raise `AudioRenderingError`. This includes
+a second render of the same generation while one is active in this process.
+A failed render leaves saved MIDI, metadata, and any previous preview intact.
+
 ### Replacing saved audio safely
 
 Use the store already attached to your engine, or import the default-root helper
@@ -142,7 +166,7 @@ context. Render there instead of over the saved MP3. Each commit saves the audio
 under a new UTC timestamp name, such as `loop-20261120_153012_123456.mp3`, so
 apps that serve generation folders directly get a new URL for every re-render
 and browsers do not replay cached audio. Always read the current file from the
-returned `audio_path`; generations that were never re-rendered keep `loop.mp3`.
+returned `audio_path`, which can also point to an existing `loop.mp3`.
 Core records
 `soundfont` by file name, so passing a full path keeps the directory out of
 `metadata.json`:
@@ -154,7 +178,7 @@ from conductor_core.playback import midi_to_mp3
 try:
     with engine.store.stage_generation_audio(generation_id) as stage:
         midi_to_mp3(
-            midi_path,
+            stage.midi_path,
             output_path=stage.path,
             soundfont_name=selected_soundfont,
         )

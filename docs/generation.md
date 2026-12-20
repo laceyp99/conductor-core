@@ -14,8 +14,8 @@ flowchart LR
     validation --> midi[MIDI conversion]
     midi --> storage[Artifact storage]
     storage --> result[GenerationResult]
-    midi -. render_audio .-> audio[Optional MP3 rendering]
-    audio --> storage
+    storage -. render_audio .-> audio[Optional MP3 rendering]
+    audio --> result
     audio -. failure .-> warning[Non-fatal warning]
     warning --> result
 ```
@@ -292,6 +292,10 @@ cover provider generation, MIDI processing, and audio rendering. Reporting does
 not cancel an in-flight provider request. Annotate your callback with
 `conductor_core.ProgressCallback`; it receives one `ProgressEvent`, and Core
 ignores any value it returns.
+
+Core emits the `audio` event after saving the MIDI and history entry. If your
+callback raises at that point, the exception reaches the caller and the saved
+generation remains in history.
 
 ## Errors
 

@@ -48,6 +48,7 @@ def consume(root: Path) -> None:
     assert_type(result.messages[0]["content"], str)
     assert_type(result.metadata, GenerationMetadata)
     assert_type(result.audio_path, str | None)
+    assert_type(engine.render_audio(result.generation_id), GenerationMetadata)
 
     variations = engine.generate_variations(
         VariationGenerationRequest(

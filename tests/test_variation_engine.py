@@ -1,5 +1,4 @@
 import threading
-import time
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
@@ -298,11 +297,29 @@ def test_collection_validation_error_creates_no_artifacts(monkeypatch, tmp_path)
     assert not (tmp_path / "generations").exists()
 
 
-def test_variation_audio_failure_keeps_midi_and_warns(
-    monkeypatch, tmp_path, sample_loop
+@pytest.fixture
+def ordered_generation_ids(monkeypatch):
+    # Audio commits also draw IDs for their timestamped MP3 filenames.
+    generate_id = storage._generate_id
+    generation_ids = iter(("first", "second"))
+    monkeypatch.setattr(
+        storage, "_generate_id", lambda: next(generation_ids, None) or generate_id()
+    )
+
+
+@pytest.mark.usefixtures("ordered_generation_ids")
+@pytest.mark.parametrize("failure", ["render", "commit"])
+def test_variation_audio_failure_warns_only_affected_item(
+    monkeypatch, tmp_path, sample_loop, failure
 ):
-    def failed_render(*args, **kwargs):
-        raise engine_module.AudioRenderingError("FluidSynth is unavailable")
+    def render(midi_path, output_path, soundfont_name):
+        if "gen_first" in midi_path:
+            if failure == "render":
+                raise engine_module.AudioRenderingError("FluidSynth is unavailable")
+            Path(output_path).touch()  # Commit must reject an empty MP3.
+        else:
+            Path(output_path).write_bytes(b"audio")
+        return output_path
 
     monkeypatch.setattr(
         engine_module.routing,
@@ -312,7 +329,7 @@ def test_variation_audio_failure_keeps_midi_and_warns(
     monkeypatch.setattr(
         engine_module.playback, "resolve_soundfont", lambda name: "custom.sf2"
     )
-    monkeypatch.setattr(engine_module.playback, "midi_to_mp3", failed_render)
+    monkeypatch.setattr(engine_module.playback, "midi_to_mp3", render)
     engine = LoopGenerationEngine(
         EngineConfig.from_defaults(artifact_root=tmp_path / "generations")
     )
@@ -320,13 +337,17 @@ def test_variation_audio_failure_keeps_midi_and_warns(
     result = engine.generate_variations(request(render_audio=True))
 
     assert result.status == "complete"
-    for item in result.items:
-        assert item.warnings == (
-            "Audio rendering was skipped or failed. FluidSynth is unavailable",
-        )
-        assert Path(item.generation.midi_path).exists()
-        assert item.generation.audio_path is None
-        assert item.generation.soundfont is None
+    first, second = result.items
+    (warning,) = first.warnings
+    assert warning.startswith("Audio rendering was skipped or failed.")
+    assert ("FluidSynth is unavailable" if failure == "render" else "empty") in warning
+    assert first.generation.audio_path is None
+    assert first.generation.soundfont is None
+    assert second.warnings == ()
+    assert Path(second.generation.audio_path).read_bytes() == b"audio"
+    record = engine.store.get_variation_history(result.metadata.batch_id).record
+    assert [g.audio_status for g in record.generations] == ["not_rendered", "present"]
+    assert all(Path(g.midi_path).is_file() for g in record.generations)
 
 
 def test_variation_audio_renders_with_config_default_soundfont(
@@ -367,13 +388,17 @@ def test_variation_audio_renders_with_config_default_soundfont(
         assert item.generation.soundfont == "house.sf2"
 
 
-def test_variation_audio_renders_overlap_and_finalize_in_provider_order(
+@pytest.mark.usefixtures("ordered_generation_ids")
+def test_variation_history_precedes_parallel_renders_in_provider_order(
     monkeypatch, tmp_path, sample_loop
 ):
     second_rendered = threading.Event()
     events = []
 
     def fake_midi_to_mp3(midi_path, output_path=None, soundfont_name=None):
+        (record,) = engine.store.list_variation_history().records
+        assert [g.id for g in record.generations] == ["first", "second"]
+        assert all(Path(g.midi_path).is_file() for g in record.generations)
         # The first variation finishes rendering only after the second, so a
         # sequential engine would time out here and record an audio warning.
         if "gen_first" in midi_path and not second_rendered.wait(timeout=5):
@@ -383,8 +408,6 @@ def test_variation_audio_renders_overlap_and_finalize_in_provider_order(
             second_rendered.set()
         return output_path
 
-    generation_ids = iter(("first", "second"))
-    monkeypatch.setattr(storage, "_generate_id", lambda: next(generation_ids))
     monkeypatch.setattr(engine_module.os, "cpu_count", lambda: 4)
     monkeypatch.setattr(
         engine_module.routing,
@@ -404,6 +427,7 @@ def test_variation_audio_renders_overlap_and_finalize_in_provider_order(
     )
 
     assert result.status == "complete"
+    assert [item.generation.id for item in result.items] == ["first", "second"]
     assert [item.warnings for item in result.items] == [(), ()]
     assert all(
         Path(item.generation.audio_path).read_bytes() == b"audio"
@@ -459,38 +483,18 @@ def test_variation_audio_worker_count_is_capped(
     assert workers == [expected]
 
 
-def test_finalize_failure_waits_for_running_render_before_cleanup(
+def test_finalize_failure_cleans_unfinished_variations_before_any_render(
     monkeypatch, tmp_path, sample_loop
 ):
-    finalize_failed = threading.Event()
-    third_render_started = threading.Event()
-    third_render_finished = threading.Event()
-
-    def fake_midi_to_mp3(midi_path, output_path=None, soundfont_name=None):
-        if "gen_third" in midi_path:
-            # Still rendering when finalize fails; cleanup must wait for it,
-            # or this write lands in a deleted workspace and raises.
-            third_render_started.set()
-            assert finalize_failed.wait(timeout=5)
-            time.sleep(0.1)
-            Path(output_path).write_bytes(b"audio")
-            third_render_finished.set()
-            return output_path
-        Path(output_path).write_bytes(b"audio")
-        return output_path
-
     generation_ids = iter(("first", "second", "third"))
     monkeypatch.setattr(storage, "_generate_id", lambda: next(generation_ids))
-    monkeypatch.setattr(engine_module.os, "cpu_count", lambda: 4)
     monkeypatch.setattr(
         engine_module.routing,
         "generate_variations",
         lambda **kwargs: provider_result((sample_loop,) * 3),
     )
-    monkeypatch.setattr(
-        engine_module.playback, "resolve_soundfont", lambda name: "piano.sf2"
-    )
-    monkeypatch.setattr(engine_module.playback, "midi_to_mp3", fake_midi_to_mp3)
+    render = Mock()
+    monkeypatch.setattr(engine_module.playback, "midi_to_mp3", render)
     engine = LoopGenerationEngine(
         EngineConfig.from_defaults(artifact_root=tmp_path / "generations")
     )
@@ -501,9 +505,6 @@ def test_finalize_failure_waits_for_running_render_before_cleanup(
         nonlocal calls
         calls += 1
         if calls == 2:
-            # Fail only once the third render is running, not still queued.
-            assert third_render_started.wait(timeout=5)
-            finalize_failed.set()
             raise OSError("disk full")
         return finalize(*args, **kwargs)
 
@@ -512,13 +513,7 @@ def test_finalize_failure_waits_for_running_render_before_cleanup(
     with pytest.raises(OSError, match="disk full"):
         engine.generate_variations(request(count=3, render_audio=True))
 
-    assert third_render_finished.is_set()
-    # The traceback keeps the pool alive, so only shutdown ends its threads.
-    assert not [
-        thread
-        for thread in threading.enumerate()
-        if thread.name.startswith("conductor-audio")
-    ]
+    render.assert_not_called()
     generation_dirs = list((tmp_path / "generations").glob("gen_*"))
     assert [directory.name for directory in generation_dirs] == ["gen_first"]
     assert (generation_dirs[0] / "metadata.json").exists()

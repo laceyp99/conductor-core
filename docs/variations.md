@@ -89,8 +89,9 @@ cost for the single provider request. Child generation metadata always has
 `cost=None`; Core never divides or duplicates the batch cost.
 
 The shared provider messages are stored once in the variation manifest. Child
-generation workspaces contain `loop.mid`, optional `loop.mp3`, and
-`metadata.json`, but no duplicate `messages.json`.
+generation workspaces contain `loop.mid`, `metadata.json`, and an optional
+`loop-<timestamp>.mp3`. Read the current preview path from
+`item.generation.audio_path`. Core omits duplicate `messages.json` files.
 
 Prompt precedence is the request's `prompt_override`, then the shared
 `EngineConfig.prompt_override`, then the packaged `variation_gen.txt` prompt.
@@ -106,10 +107,12 @@ Pass `progress_callback` to `generate_variations()` to receive correlated
 `complete`. A failure emits batch `failed` before Core returns or raises. Batch
 events have no variation index, while item events use zero-based indexes.
 
-With `render_audio=True`, Core writes every variation's MIDI first, then
-renders audio on up to `min(count, CPU count, 4)` worker threads. Each item is
-finalized and reported as soon as its own render and all earlier items are
-done, so a slow render delays later items' events but not the batch total.
+Each item's `complete` event marks its saved MIDI. With `render_audio=True`,
+Core saves every variation and the batch history before rendering previews
+on up to `min(count, CPU count, 4)` worker threads. A failed render adds a
+warning to that item. The batch completes after all renders finish.
+To show MIDI first, leave audio off and call
+`engine.render_audio(item.generation.id)` for each preview you want.
 Finalization and retention never run concurrently. Each FluidSynth process
 loads its own copy of the SoundFont, so peak memory grows with the worker
 count.

@@ -8,6 +8,20 @@ while its public API is still in initial development.
 
 ## [Unreleased]
 
+## [0.24.0] - 2026-12-20
+
+### Added
+
+- Render or replace a saved MIDI preview with `LoopGenerationEngine.render_audio()`.
+  It returns updated metadata or raises `AudioRenderingError` while preserving
+  the previous preview.
+
+### Changed
+
+- With `render_audio=True`, Core saves MIDI and history before rendering.
+  Variation batches save all items before rendering previews in parallel.
+  Read the timestamped MP3 filename from `audio_path` even on the first render.
+
 ## [0.23.1] - 2026-12-20
 
 ### Changed

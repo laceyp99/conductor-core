@@ -227,13 +227,14 @@ def test_midi_roundtrip_refuses_to_overwrite_input(tmp_path):
         script.roundtrip_midi(midi_path, midi_path)
 
 
-def test_check_copied_history_reports_reconstructed_paths(tmp_path, capsys):
+@pytest.mark.parametrize("audio_name", ["loop.mp3", "loop-20261219_153012_123456.mp3"])
+def test_check_copied_history_reports_reconstructed_paths(tmp_path, capsys, audio_name):
     script = load_script("check_copied_history")
     root = tmp_path / "copied"
     generation_dir = root / "gen_fixed_id"
     generation_dir.mkdir(parents=True)
     (generation_dir / "loop.mid").write_bytes(b"midi")
-    (generation_dir / "loop.mp3").write_bytes(b"audio")
+    (generation_dir / audio_name).write_bytes(b"audio")
     (generation_dir / "messages.json").write_text("[]", encoding="utf-8")
     metadata = {
         "id": "fixed_id",
@@ -245,7 +246,7 @@ def test_check_copied_history_reports_reconstructed_paths(tmp_path, capsys):
         "provider": "OpenAI",
         "temperature": 0.0,
         "midi_path": "C:/old-root/gen_fixed_id/loop.mid",
-        "audio_path": "C:/old-root/gen_fixed_id/loop.mp3",
+        "audio_path": f"C:/old-root/gen_fixed_id/{audio_name}",
         "messages_path": "C:/old-root/gen_fixed_id/messages.json",
     }
     (generation_dir / "metadata.json").write_text(

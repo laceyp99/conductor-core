@@ -8,7 +8,7 @@ package or adding ``src`` to ``PYTHONPATH``.
 import argparse
 import json
 import logging
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 
 from conductor_core.storage import FilesystemArtifactStore
 
@@ -47,7 +47,8 @@ def check_history(artifact_root: Path) -> bool:
 
         expected_paths = {
             "midi_path": generation_dir / "loop.mid",
-            "audio_path": generation_dir / "loop.mp3",
+            "audio_path": generation_dir
+            / PureWindowsPath(raw_metadata.get("audio_path") or "loop.mp3").name,
             "messages_path": generation_dir / "messages.json",
         }
         for field_name, expected_path in expected_paths.items():
