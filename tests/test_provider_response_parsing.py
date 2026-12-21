@@ -515,6 +515,64 @@ _ANTHROPIC_ALWAYS_ON_MODELS = [
 
 
 @pytest.mark.parametrize("generation", ["loop", "variations"])
+@pytest.mark.parametrize("model", music.get_model_info()["models"]["Anthropic"])
+def test_claude_output_tool_uses_a_supported_strict_schema(
+    monkeypatch, model, generation
+):
+    request = capture_thinking_request("Anthropic", model, generation, monkeypatch)
+    (tool,) = request["tools"]
+    assert tool["strict"] is True
+
+    # The API rejects strict schemas with numeric ranges or open objects.
+    schemas = [tool["input_schema"], *tool["input_schema"]["$defs"].values()]
+    for schema in schemas:
+        if schema["type"] == "object":
+            assert schema["additionalProperties"] is False
+            assert set(schema["required"]) == set(schema["properties"])
+        for field in [schema, *schema.get("properties", {}).values()]:
+            assert not {"minimum", "maximum"} & field.keys()
+
+
+@pytest.mark.parametrize("use_thinking", [False, True])
+def test_claude_variations_ask_for_the_tool_only_when_it_is_not_forced(
+    monkeypatch, use_thinking
+):
+    request = capture_thinking_request(
+        "Anthropic",
+        "claude-opus-5",
+        "variations",
+        monkeypatch,
+        use_thinking=use_thinking,
+        effort="low",
+    )
+    system_text = " ".join(block["text"] for block in request["system"])
+    assert ("build_MIDI_variations" in system_text) is use_thinking
+
+
+@pytest.mark.parametrize("started_tool_call", [False, True])
+def test_claude_streaming_rejects_output_that_never_matched_the_schema(
+    started_tool_call,
+):
+    # The API can omit the tool call or leave its block open and cut short.
+    completion = [
+        SimpleNamespace(
+            type="message_delta",
+            delta=SimpleNamespace(stop_reason="schema_enforcement_failed"),
+            usage=SimpleNamespace(output_tokens=20),
+        ),
+        SimpleNamespace(type="message_stop"),
+    ]
+    if started_tool_call:
+        completion = [
+            *_anthropic_tool_block(0, "build_MIDI_loop", '{"Bar_1": {')[:-1],
+            *completion,
+        ]
+
+    with pytest.raises(ProviderResponseError, match="schema_enforcement_failed"):
+        claude_api.process_streaming_response(completion, "build_MIDI_loop")
+
+
+@pytest.mark.parametrize("generation", ["loop", "variations"])
 @pytest.mark.parametrize("use_thinking", [False, True])
 @pytest.mark.parametrize("model", _ANTHROPIC_ALWAYS_ON_MODELS)
 def test_claude_always_on_thinking_never_forces_the_output_tool(

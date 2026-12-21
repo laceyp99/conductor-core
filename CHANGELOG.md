@@ -19,6 +19,19 @@ while its public API is still in initial development.
   (`thinking_off: "lowest_effort"`). This differs from Claude Sonnet 5.5, which
   can turn thinking off.
 
+### Changed
+
+- Loop and variation requests to every Claude model use Anthropic's strict tool
+  mode, so the API enforces the output structure. This fixes Claude Haiku 4.5
+  loops that came back with missing bars. On Claude 5.5 and earlier, the first
+  request can take up to about 10 seconds longer while Anthropic prepares the
+  schema. It stays cached for 24 hours after its last use.
+- Variation requests that let Claude choose whether to call a tool now tell it to
+  return the variations through the tool instead of as text.
+- When Claude cannot match the output structure
+  (`schema_enforcement_failed`), Core raises `ProviderResponseError` with that
+  reason.
+
 ## [0.24.0] - 2026-12-20
 
 ### Added
