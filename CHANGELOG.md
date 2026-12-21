@@ -8,6 +8,17 @@ while its public API is still in initial development.
 
 ## [Unreleased]
 
+## [0.24.1] - 2026-12-21
+
+### Added
+
+- Claude Opus 5.6 (`claude-opus-5-6`) and Claude Sonnet 5.6
+  (`claude-sonnet-5-6`) model support with five effort levels, 128K output
+  tokens, and published pricing and rate limits. Thinking is always on for
+  both, so `use_thinking=False` sends the lowest effort
+  (`thinking_off: "lowest_effort"`). This differs from Claude Sonnet 5.5, which
+  can turn thinking off.
+
 ## [0.24.0] - 2026-12-20
 
 ### Added
