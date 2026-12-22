@@ -56,7 +56,7 @@ SDK in the case or its helper so installed providers and metadata-only tests run
 
 Ty is a development-only dependency, with its exact version resolved in `uv.lock`.
 The [Ty configuration](https://docs.astral.sh/ty/reference/configuration/) targets
-Python 3.11 and checks `src/`, `scripts/`, and `.github/scripts/`.
+Python 3.11 and checks `src/`, `scripts/`, `.github/scripts/`, and `tests/`.
 Errors and warnings both fail the command. Do not use blanket or file-wide
 suppressions. An unavoidable suppression
 must name its specific rule and include a comment explaining why it is safe.
@@ -73,6 +73,25 @@ typing check on pull requests and pushes to `main`.
 When intentionally updating dependencies, run `uv lock --upgrade`, review the
 lockfile diff, and rerun the checks. Never edit `uv.lock` by hand.
 
+## Test coverage
+
+The required Linux Python 3.12 quality job measures the installed
+`conductor_core` package with all extras. To reproduce the check, run
+
+```bash
+uv run --locked --all-extras --python 3.12 pytest -q --cov=conductor_core --cov-branch --cov-report=term-missing --cov-precision=2 --cov-fail-under=91
+```
+
+The job summary shows line, branch, and combined coverage. Only the combined
+percentage has a minimum. The 91% floor leaves about three percentage points
+below the audited baseline and stays fixed until reviewed. Use the per-module
+report to investigate missed paths. Keep direct tests for import failures,
+failed writes, and unsafe deletion even when the overall check passes.
+
+Exercise provider contracts offline with SDK objects where their shape matters.
+Use lightweight fakes for unrelated behavior. When consolidating cases, check
+which failures each case catches and review any coverage lost.
+
 ## Quality review checklist
 
 Before merging, review the pull request diff, including `pyproject.toml`,
@@ -83,7 +102,8 @@ CI passes.
 - **Thresholds**. Has a minimum requirement been lowered? Check the reason
   and the before-and-after measurements.
 - **Exclusions**. Did any files or branches drop out of testing, type checking,
-  or coverage measurement? Identify what would go unchecked.
+  or coverage measurement? Every new coverage exclusion needs a documented
+  reason and explicit maintainer approval.
 - **Suppressions**. Does each new ignore target a specific rule and explain
   why it is safe? Check for blanket skips and file-wide ignores.
 - **Tests**. When an assertion was weakened or a test removed, verify that

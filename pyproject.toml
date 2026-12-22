@@ -60,6 +60,7 @@ providers = [
 [dependency-groups]
 dev = [
 	"pytest>=9.0.3,<10",
+	"pytest-cov>=7,<8",
 	"ruff>=0.16,<0.17",
 	"ty>=0.0.84,<0.1",
 ]
@@ -101,7 +102,7 @@ filterwarnings = [
 python-version = "3.11"
 
 [tool.ty.src]
-include = ["src", "scripts", ".github/scripts"]
+include = ["src", "scripts", ".github/scripts", "tests"]
 
 [tool.ty.terminal]
 error-on-warning = true
