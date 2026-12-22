@@ -4,6 +4,7 @@ import pytest
 
 from conductor_core import ProviderCredentials
 from conductor_core import routing as runs
+from conductor_core.provider_types import ProviderMessage
 from conductor_core.providers import anthropic as claude_api
 from conductor_core.providers import google as gemini_api
 from conductor_core.providers import ollama as ollama_api
@@ -257,7 +258,7 @@ def test_generate_midi_routes_shared_cloud_model_to_selected_provider(
     }
     catalog["models"][provider][model] = capabilities
     monkeypatch.setattr(runs, "get_model_info", lambda: catalog)
-    messages = [{"role": "assistant", "content": "response"}]
+    messages: list[ProviderMessage] = [{"role": "assistant", "content": "response"}]
     generate = create_autospec(
         adapter.loop_gen, return_value=(sample_loop, messages, 1.25)
     )

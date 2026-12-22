@@ -1,8 +1,12 @@
 from types import SimpleNamespace
+from typing import TYPE_CHECKING, cast
 
 import pytest
 
 from conductor_core.providers import google as gemini_api
+
+if TYPE_CHECKING:
+    from google.genai.types import GenerateContentResponseUsageMetadata
 
 FLASH = "gemini-3.8-flash"
 FLASH_LITE = "gemini-3.5-flash-lite"
@@ -55,7 +59,10 @@ def test_calc_cost(model, counts, expected_microdollars):
         thoughts_token_count=thoughts,
         cached_content_token_count=cached,
     )
-    cost = gemini_api.calc_cost(model, usage)
+    # Exercise pricing without requiring the optional SDK.
+    cost = gemini_api.calc_cost(
+        model, cast("GenerateContentResponseUsageMetadata", usage)
+    )
 
     if expected_microdollars == 0:
         assert cost == 0

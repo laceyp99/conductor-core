@@ -190,7 +190,21 @@ def test_get_playback_status_message_prioritizes_missing_dependencies(monkeypatc
 
     assert "Install FluidSynth" in status_message
     assert "Install FFmpeg" in status_message
-    assert "Add the requested SoundFont" not in status_message
+    assert "missing.sf2" not in status_message
+
+
+def test_playback_status_guides_soundfont_setup_then_reports_ready(
+    monkeypatch, tmp_path
+):
+    monkeypatch.setattr(audio, "SOUNDFONT_DIR", str(tmp_path))
+    monkeypatch.setattr(audio, "is_fluidsynth_available", lambda: True)
+    monkeypatch.setattr(audio, "is_ffmpeg_available", lambda: True)
+
+    assert "Package a `.sf2`" in audio.get_playback_status_message()
+    assert "package 'piano.sf2'" in audio.get_playback_status_message("piano.sf2")
+
+    _write_file(tmp_path / "piano.sf2")
+    assert "ready (using piano.sf2)" in audio.get_playback_status_message("piano.sf2")
 
 
 def test_midi_to_mp3_raises_when_playback_is_unavailable(monkeypatch, tmp_path):

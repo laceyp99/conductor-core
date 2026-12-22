@@ -17,6 +17,8 @@ SCRIPTS_ROOT = Path(__file__).parents[1] / "scripts"
 def load_script(name):
     script_path = SCRIPTS_ROOT / f"{name}.py"
     spec = importlib.util.spec_from_file_location(f"example_{name}", script_path)
+    assert spec is not None
+    assert spec.loader is not None
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module

@@ -112,6 +112,7 @@ def test_ollama_thinking_fixed_temperature_matches_adapter_request(
     )
     monkeypatch.setattr(ollama, "initialize_ollama_client", lambda **kwargs: client)
     capabilities = ollama.get_ollama_status().models[0].capabilities
+    assert capabilities is not None
 
     function = ollama.loop_gen if generation == "loop" else ollama.variations_gen
     function(

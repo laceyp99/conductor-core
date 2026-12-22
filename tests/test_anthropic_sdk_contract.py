@@ -9,6 +9,9 @@ import pytest
 
 pytest.importorskip("anthropic")
 
+import httpx2
+from anthropic import Anthropic
+
 from conductor_core import music
 from conductor_core.providers import anthropic
 
@@ -18,10 +21,6 @@ from conductor_core.providers import anthropic
 def test_anthropic_generation_requires_completion_and_closes_sdk_resources(
     monkeypatch, sample_loop, generation, stream_end
 ):
-    import httpx
-    from anthropic import Stream
-    from anthropic.types import RawMessageStreamEvent
-
     from conductor_core.errors import ProviderConnectionError
 
     tool_name = (
@@ -72,16 +71,17 @@ def test_anthropic_generation_requires_completion_and_closes_sdk_resources(
     if stream_end == "complete":
         events.append({"type": "message_stop"})
 
-    class ResponseBody(httpx.SyncByteStream):
+    class ResponseBody(httpx2.SyncByteStream):
         def __iter__(self):
             for event in events:
                 yield f"event: {event['type']}\ndata: {json.dumps(event)}\n\n".encode()
 
     # A synthetic streaming body exercises the installed SDK without a request.
-    response = httpx.Response(200, stream=ResponseBody())
-    client = anthropic.Anthropic(api_key="unused")
-    stream = Stream(cast_to=RawMessageStreamEvent, response=response, client=client)
-    monkeypatch.setattr(client.messages, "create", lambda **_: stream)
+    response = httpx2.Response(200, stream=ResponseBody())
+    client = Anthropic(
+        api_key="unused",
+        http_client=httpx2.Client(transport=httpx2.MockTransport(lambda _: response)),
+    )
     monkeypatch.setattr(anthropic, "initialize_anthropic_client", lambda **_: client)
 
     try:
@@ -103,7 +103,6 @@ def test_anthropic_generation_requires_completion_and_closes_sdk_resources(
         assert response.is_closed
         assert client.is_closed()
     finally:
-        stream.close()
         client.close()
 
 
@@ -116,7 +115,15 @@ def test_anthropic_rejects_unknown_reasoning_effort():
 @pytest.mark.parametrize("effort", ["low", "medium", "high", "xhigh", "max"])
 def test_haiku_5_5_thinking_controls(use_thinking, effort):
     config = music.get_model_info()["models"]["Anthropic"]["claude-haiku-5-5"]
-    request = {"tool_choice": {"type": "tool", "name": "build_MIDI_loop"}}
+    request: anthropic._AnthropicRequest = {
+        "model": "claude-haiku-5-5",
+        "max_tokens": 1024,
+        "system": [],
+        "messages": [],
+        "tools": [],
+        "stream": True,
+        "tool_choice": {"type": "tool", "name": "build_MIDI_loop"},
+    }
 
     anthropic._apply_thinking_params(request, config, 0.4, use_thinking, effort)
 
@@ -141,7 +148,7 @@ class _RequestCaptured(Exception):
 
 @pytest.fixture(scope="module")
 def sdk_signature():
-    with anthropic.Anthropic(api_key="unused") as sdk_client:
+    with Anthropic(api_key="unused") as sdk_client:
         return inspect.signature(sdk_client.messages.create)
 
 

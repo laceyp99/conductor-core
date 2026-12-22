@@ -1,8 +1,12 @@
 from types import SimpleNamespace
+from typing import TYPE_CHECKING, cast
 
 import pytest
 
 from conductor_core.providers import openai as openai_api
+
+if TYPE_CHECKING:
+    from openai.types.responses import Response
 
 MINI = "gpt-4o-mini"
 SOL = "gpt-5.6-sol"
@@ -47,7 +51,8 @@ def test_openai_calc_price(
     usage = SimpleNamespace(
         input_tokens=input_tokens, output_tokens=output_tokens, **details
     )
-    cost = openai_api.calc_price(model, SimpleNamespace(usage=usage))
+    # Exercise pricing without requiring the optional SDK.
+    cost = openai_api.calc_price(model, cast("Response", SimpleNamespace(usage=usage)))
 
     if expected_microdollars == 0:
         assert cost == 0

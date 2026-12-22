@@ -72,7 +72,8 @@ def test_routing_normalizes_all_variation_providers(
     assert result.usage == usage
     assert result.cost == 0.25
     with pytest.raises(AttributeError):
-        result.provider = "changed"
+        # Exercise the frozen result contract at runtime.
+        result.provider = "changed"  # ty: ignore[invalid-assignment]
 
 
 def test_routing_preserves_nullable_usage(monkeypatch, sample_loop):
@@ -345,6 +346,7 @@ def test_ollama_requests_one_collection_format(monkeypatch, sample_loop):
     assert calls[0]["format"] == VariationCollection.model_json_schema()
     assert len(collection.variations) == 1
     assert cost == 0
+    assert usage is not None
     assert usage.total_tokens == 10
 
 

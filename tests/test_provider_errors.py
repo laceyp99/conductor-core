@@ -100,7 +100,8 @@ def test_engine_config_rejects_invalid_request_timeouts():
         with pytest.raises(
             ValueError, match="request_timeout must be None or a positive finite number"
         ):
-            EngineConfig.from_defaults(request_timeout=timeout)
+            # Include a string to exercise validation for untyped callers.
+            EngineConfig.from_defaults(request_timeout=timeout)  # ty: ignore[invalid-argument-type]
 
 
 @pytest.mark.parametrize(

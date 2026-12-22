@@ -7,7 +7,7 @@ import pytest
 
 pytest.importorskip("openai")
 
-import httpx
+import httpx2
 import openai
 
 from conductor_core import ProviderCredentials, routing
@@ -47,7 +47,7 @@ def server(monkeypatch, sample_loop):
         def __call__(self, request):
             self.requests.append(request)
             if self.generation_status != 200:
-                return httpx.Response(self.generation_status, json=self.error_body)
+                return httpx2.Response(self.generation_status, json=self.error_body)
             message = {
                 "id": "msg",
                 "type": "message",
@@ -64,7 +64,7 @@ def server(monkeypatch, sample_loop):
                 "content": [{"type": "reasoning_text", "text": "thinking aloud"}],
             }
             if self.incomplete:
-                return httpx.Response(
+                return httpx2.Response(
                     200,
                     json={
                         "id": "resp",
@@ -76,7 +76,7 @@ def server(monkeypatch, sample_loop):
                         "output": [thought],
                     },
                 )
-            return httpx.Response(
+            return httpx2.Response(
                 200,
                 json={
                     "id": "resp",
@@ -100,7 +100,7 @@ def server(monkeypatch, sample_loop):
         lambda **kwargs: openai.OpenAI(
             **kwargs,
             max_retries=0,
-            http_client=httpx.Client(transport=httpx.MockTransport(server)),
+            http_client=httpx2.Client(transport=httpx2.MockTransport(server)),
         ),
     )
     return server
@@ -169,6 +169,7 @@ def test_variations_return_usage_and_cost(server, sample_loop):
     )
 
     assert result.variations == (sample_loop, sample_loop)
+    assert result.usage is not None
     assert (result.usage.total_tokens, result.cost) == (30, 0.0125)
 
 

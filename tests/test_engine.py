@@ -9,12 +9,14 @@ from conductor_core import (
     AudioUpdateInProgressError,
     EngineConfig,
     GenerationRequest,
+    GenerationResult,
     LoopGenerationEngine,
     ProviderCredentials,
     VariationGenerationRequest,
 )
 from conductor_core import engine as engine_module
 from conductor_core.midi import midi_to_loop
+from conductor_core.provider_types import ProviderMessage
 from conductor_core.routing import LoopProviderResult, VariationProviderResult
 
 
@@ -35,7 +37,9 @@ def test_retrigger_export_preserves_original_loop_in_message_history(
     )
     original = loop.model_dump(mode="json")
     content = {"variations": [original, original]} if variations else original
-    messages = [{"role": "assistant", "content": json.dumps(content)}]
+    messages: list[ProviderMessage] = [
+        {"role": "assistant", "content": json.dumps(content)}
+    ]
     if variations:
         provider = VariationProviderResult(
             variations=(loop, loop),
@@ -53,16 +57,10 @@ def test_retrigger_export_preserves_original_loop_in_message_history(
     monkeypatch.setattr(engine_module.routing, method, lambda **kwargs: provider)
     root = tmp_path / "generations"
     engine = LoopGenerationEngine(EngineConfig(artifact_root=root))
-    request_values = {
-        "key": "C",
-        "scale": "Major",
-        "description": "repeated keys",
-        "model": "gpt-4o-mini",
-        "provider": "OpenAI",
-    }
+    request_values = ("C", "Major", "repeated keys", "gpt-4o-mini")
     if variations:
         batch = engine.generate_variations(
-            VariationGenerationRequest(**request_values, count=2)
+            VariationGenerationRequest(*request_values, provider="OpenAI", count=2)
         )
         assert batch.status == "complete"
         history_path = root / "variations" / f"batch_{batch.metadata.batch_id}.json"
@@ -71,7 +69,7 @@ def test_retrigger_export_preserves_original_loop_in_message_history(
         ]
         results = batch.items
     else:
-        result = engine.generate(GenerationRequest(**request_values))
+        result = engine.generate(GenerationRequest(*request_values, provider="OpenAI"))
         history_path = Path(result.midi_path).with_name("messages.json")
         saved_messages = json.loads(history_path.read_text(encoding="utf-8"))
         results = [result]
@@ -83,7 +81,11 @@ def test_retrigger_export_preserves_original_loop_in_message_history(
         assert item.loop.model_dump(mode="json") == original
         assert len(item.warnings) == 1
         assert "Shortened 1" in item.warnings[0]
-        path = item.generation.midi_path if variations else item.midi_path
+        path = (
+            item.midi_path
+            if isinstance(item, GenerationResult)
+            else item.generation.midi_path
+        )
         imported = midi_to_loop(path)
         assert [
             (note.velocity, note.time.start_beat, note.time.duration)
@@ -108,11 +110,12 @@ def test_engine_generates_persisted_artifacts_with_mocked_provider(
             provider="OpenAI",
         )
 
-    def fake_midi_to_mp3(midi_path, output_path=None, soundfont_name=None):
+    def fake_midi_to_mp3(midi_path, output_path, soundfont_name=None):
         (saved,) = engine.store.load_history()
         assert saved.midi_path == midi_path
         assert Path(midi_path).is_file()
         assert saved.audio_status == "not_rendered"
+        assert saved.messages_path is not None
         assert json.loads(Path(saved.messages_path).read_text(encoding="utf-8")) == [
             {"role": "user", "content": "prompt"}
         ]
@@ -167,6 +170,8 @@ def test_engine_generates_persisted_artifacts_with_mocked_provider(
     loaded_metadata = engine.store.get_generation(result.generation_id)
 
     assert result.midi_path == str(generation_dir / "loop.mid")
+    assert loaded_metadata is not None
+    assert result.audio_path is not None
     assert result.audio_path == loaded_metadata.audio_path
     assert Path(result.audio_path).parent == generation_dir
     assert result.metadata.audio_status == "present"
@@ -175,7 +180,6 @@ def test_engine_generates_persisted_artifacts_with_mocked_provider(
     assert result.metadata.effort == "medium"
     assert metadata_json["use_thinking"] is False
     assert metadata_json["effort"] == "medium"
-    assert loaded_metadata is not None
     assert loaded_metadata.use_thinking is False
     assert loaded_metadata.effort == "medium"
     assert Path(result.midi_path).exists()
@@ -413,7 +417,7 @@ def test_engine_records_resolved_default_soundfont(
     captured = {}
     default_soundfont = tmp_path / "FM-Piano1-20190916.sf2"
 
-    def fake_midi_to_mp3(midi_path, output_path=None, soundfont_name=None):
+    def fake_midi_to_mp3(midi_path, output_path, soundfont_name=None):
         Path(output_path).write_bytes(b"audio")
         captured["soundfont_name"] = soundfont_name
         return output_path
@@ -458,7 +462,7 @@ def test_engine_normalizes_text_pathlike_at_audio_boundary(
         lambda soundfont_name: captured.setdefault("resolved", soundfont_name),
     )
 
-    def fake_midi_to_mp3(midi_path, output_path=None, soundfont_name=None):
+    def fake_midi_to_mp3(midi_path, output_path, soundfont_name=None):
         Path(output_path).write_bytes(b"audio")
         captured["rendered"] = soundfont_name
         return output_path
@@ -509,7 +513,7 @@ def test_engine_discards_partial_audio_when_renderer_reports_failure(
     tmp_path,
     generate_audio,
 ):
-    def failed_render(midi_path, output_path=None, soundfont_name=None):
+    def failed_render(midi_path, output_path, soundfont_name=None):
         Path(output_path).write_bytes(b"partial")
         raise AudioRenderingError("FluidSynth exited without producing audio")
 
@@ -630,7 +634,10 @@ def test_engine_cleans_unfinalized_workspace_when_processing_fails(
         engine_module.routing,
         "generate_midi",
         lambda **kwargs: LoopProviderResult(
-            loop=None, messages=[], cost=0, provider="OpenAI"
+            loop=None,  # ty: ignore[invalid-argument-type]  # Simulate a malformed provider response.
+            messages=[],
+            cost=0,
+            provider="OpenAI",
         ),
     )
 

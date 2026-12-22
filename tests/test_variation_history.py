@@ -410,12 +410,12 @@ def test_neighboring_stores_isolate_batches_and_generation_references(
         ["one", "two"],
     )
     assert first_path.read_bytes() == first_bytes
-    assert first.get_variation_history("batch-one").record.generations == tuple(
-        first_generations
-    )
-    assert second.get_variation_history("batch-one").record.generations == tuple(
-        second_generations
-    )
+    first_record = first.get_variation_history("batch-one").record
+    second_record = second.get_variation_history("batch-one").record
+    assert first_record is not None
+    assert second_record is not None
+    assert first_record.generations == tuple(first_generations)
+    assert second_record.generations == tuple(second_generations)
     assert first.list_variation_history().records == (original,)
     assert second.list_variation_history().records[0].manifest.messages != (
         original.manifest.messages
@@ -554,10 +554,11 @@ def test_listing_returns_all_batches_and_diagnostics_in_deterministic_order(
         for index in range(101)
         for generation_id in ("missing-a", "missing-b")
     ]
+    # Both public listing APIs deliberately reject caller-supplied caps.
     with pytest.raises(TypeError):
-        store.list_variation_history(limit=1)
+        store.list_variation_history(limit=1)  # ty: ignore[unknown-argument]
     with pytest.raises(TypeError):
-        list_variation_history(limit=1)
+        list_variation_history(limit=1)  # ty: ignore[unknown-argument]
 
     assert store.clear_variation_history() == 101
     cleared = store.list_variation_history()

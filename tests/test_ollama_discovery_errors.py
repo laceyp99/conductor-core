@@ -43,6 +43,7 @@ def test_selected_model_status_forwards_host_and_timeout(monkeypatch):
     inspection = ollama.get_model_status(
         "local", host_address="http://ollama.test", request_timeout=2.5
     )
+    assert inspection is not None
     assert inspection.name == "local"
     assert inspection.error is None
     assert captured == {"host_address": "http://ollama.test", "timeout": 2.5}
@@ -91,6 +92,7 @@ def test_status_preserves_discovery_failure(
         error = raised.value
     else:
         status = ollama.get_model_status("local", request_timeout=2)
+        assert status is not None
         assert status.name == "local"
         assert status.capabilities is None
         error = status.error
@@ -211,6 +213,8 @@ def test_absent_optional_metadata_retains_boolean_thinking(monkeypatch, raw_avai
         client._request_raw = lambda *a, **k: SimpleNamespace(json=dict)
     monkeypatch.setattr(ollama, "initialize_ollama_client", lambda **kwargs: client)
     status = ollama.get_model_status("local")
+    assert status is not None
     assert status.error is None
+    assert status.capabilities is not None
     assert status.capabilities["extended_thinking"] is True
     assert status.capabilities["thinking_off"] == "disabled"

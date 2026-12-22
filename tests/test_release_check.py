@@ -8,9 +8,10 @@ import pytest
 @pytest.fixture
 def release_check():
     # CI runs this standalone script with the runner's Python 3.11 or newer.
-    pytest.importorskip("tomllib", reason="release-check requires Python 3.11+")
     script = Path(__file__).parents[1] / ".github/scripts/release_check.py"
     spec = importlib.util.spec_from_file_location("release_check", script)
+    assert spec is not None
+    assert spec.loader is not None
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module

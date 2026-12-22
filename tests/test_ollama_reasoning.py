@@ -12,14 +12,6 @@ from conductor_core import routing
 from conductor_core.providers import ollama
 
 
-@pytest.mark.parametrize("effort", ["extreme", "high"])
-def test_ollama_rejects_unknown_reasoning_effort(effort):
-    capabilities = {"extended_thinking": True, "effort_options": ["low", "medium"]}
-
-    with pytest.raises(ValueError, match="Unsupported Ollama reasoning effort"):
-        ollama._thinking_option(capabilities, True, effort)
-
-
 @pytest.mark.parametrize("generation", ["loop", "variations"])
 @pytest.mark.parametrize("effort", ["high", None, "unsupported"])
 @pytest.mark.parametrize(
@@ -64,37 +56,34 @@ def test_direct_ollama_thinking_off_ignores_requested_effort(
 
 
 @pytest.mark.parametrize("generation", ["loop", "variations"])
-@pytest.mark.parametrize("effort", ["medium", "high", "unsupported"])
-def test_direct_ollama_thinking_enabled_validates_effort(
-    monkeypatch, generation, effort, sample_loop
+@pytest.mark.parametrize(
+    ("effort_options", "effort", "message"),
+    [
+        (["low", "medium"], "high", "for model: high"),
+        (["low", "medium", "high"], "unsupported", "for model: unsupported"),
+        (["low", "extreme"], "extreme", "effort: extreme"),
+    ],
+)
+def test_direct_ollama_rejects_invalid_effort_before_chat(
+    monkeypatch, generation, effort_options, effort, message
 ):
-    calls = []
-    payload = sample_loop.model_dump()
-    if generation == "variations":
-        payload = {"variations": [payload]}
-    completion = SimpleNamespace(message=SimpleNamespace(content=json.dumps(payload)))
-    client = SimpleNamespace(
-        close=Mock(), chat=lambda **kwargs: calls.append(kwargs) or completion
-    )
+    client = Mock()
     monkeypatch.setattr(ollama, "initialize_ollama_client", lambda **kwargs: client)
 
     function = ollama.loop_gen if generation == "loop" else ollama.variations_gen
-    kwargs = {
-        "use_thinking": True,
-        "effort": effort,
-        "model_capabilities": {
-            "extended_thinking": True,
-            "effort_options": ["low", "medium", "high"],
-            "thinking_off": "lowest_effort",
-        },
-    }
-    if effort == "unsupported":
-        with pytest.raises(ValueError, match="Unsupported Ollama reasoning effort"):
-            function("prompt", "model", **kwargs)
-        assert calls == []
-    else:
-        function("prompt", "model", **kwargs)
-        assert calls[0]["think"] == effort
+    with pytest.raises(ValueError, match=message):
+        function(
+            "prompt",
+            "model",
+            use_thinking=True,
+            effort=effort,
+            model_capabilities={
+                "extended_thinking": True,
+                "effort_options": effort_options,
+                "thinking_off": "lowest_effort",
+            },
+        )
+    client.chat.assert_not_called()
 
 
 @pytest.mark.parametrize(
@@ -146,6 +135,7 @@ def test_ollama_status_preserves_partial_inspection_results(monkeypatch):
 
     successful, failed = status.models
     assert successful.name == "thinking-model"
+    assert successful.capabilities is not None
     assert successful.capabilities["extended_thinking"]
     assert successful.error is None
     assert failed.name == "broken-model"
@@ -187,31 +177,28 @@ def test_ollama_status_discovers_effort_levels_from_raw_show(monkeypatch):
     assert raw_calls == [(("POST", "/api/show"), {"json": {"model": "gpt-oss"}})]
 
 
+_EFFORT_CAPABILITIES = {
+    "extended_thinking": True,
+    "effort_options": ["low", "medium", "high"],
+    "thinking_off": "lowest_effort",
+}
+
+
+@pytest.mark.parametrize("generation", ["loop", "variations"])
 @pytest.mark.parametrize(
-    ("generation", "model_capabilities", "use_thinking", "effort", "expected"),
+    ("model_capabilities", "use_thinking", "effort", "expected"),
     [
-        ("loop", {"extended_thinking": True, "effort_options": []}, True, "high", True),
+        (_EFFORT_CAPABILITIES, True, "medium", "medium"),
+        (_EFFORT_CAPABILITIES, True, "high", "high"),
+        ({"extended_thinking": True, "effort_options": []}, True, "high", True),
+        ({"extended_thinking": True, "effort_options": []}, False, "low", False),
         (
-            "variations",
-            {"extended_thinking": True, "effort_options": []},
-            False,
-            "low",
-            False,
-        ),
-        (
-            "loop",
             {"extended_thinking": True, "effort_options": ["low", "medium", "high"]},
             True,
             "high",
             "high",
         ),
-        (
-            "variations",
-            {"extended_thinking": False, "effort_options": []},
-            True,
-            "low",
-            None,
-        ),
+        ({"extended_thinking": False, "effort_options": []}, True, "low", None),
     ],
 )
 def test_ollama_generation_passes_supported_think_values(
@@ -357,6 +344,7 @@ def test_ollama_status_reports_thinking_off(
 
     model_capabilities = ollama.get_ollama_status().models[0].capabilities
 
+    assert model_capabilities is not None
     assert model_capabilities["thinking_off"] == thinking_off
     if effort_options is not None:
         assert model_capabilities["effort_options"] == effort_options
@@ -424,8 +412,10 @@ def test_model_status_inspects_only_the_requested_model(monkeypatch):
     status = ollama.get_model_status("b")
 
     assert shown == ["b"]
+    assert status is not None
     assert status.name == "b"
     assert status.error is None
+    assert status.capabilities is not None
     assert status.capabilities["thinking_off"] == "disabled"
 
 
@@ -459,6 +449,7 @@ def test_model_status_treats_omitted_tag_as_latest(monkeypatch, installed, reque
     status = ollama.get_model_status(requested)
 
     assert shown == [installed]
+    assert status is not None
     assert status.name == installed
 
 
