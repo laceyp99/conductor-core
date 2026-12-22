@@ -8,7 +8,7 @@ while its public API is still in initial development.
 
 ## [Unreleased]
 
-## [0.25.0] - 2026-12-21
+## [0.25.0] - 2026-12-22
 
 ### Added
 
@@ -24,6 +24,9 @@ while its public API is still in initial development.
 - If batch history cannot be saved, Core writes nothing and returns a `failed`
   batch with every loop, the provider messages, usage, and cost. It previously
   saved the variations and raised the error.
+- Core logs and ignores exceptions raised by a progress callback, for single
+  loops and variation batches. They previously stopped the request and could lose
+  a paid result. A callback can no longer stop a generation by raising.
 
 ### Fixed
 

@@ -36,7 +36,8 @@ from conductor_core.variations import (
 
 logger = logging.getLogger(__name__)
 
-# Synchronous progress listener. Core ignores whatever it returns.
+# Synchronous progress listener. Core ignores whatever it returns, and logs and
+# ignores any exception it raises.
 ProgressCallback = Callable[[ProgressEvent], object]
 
 # Renders are FluidSynth/FFmpeg subprocesses. Each loads its own copy of the
@@ -81,17 +82,21 @@ class LoopGenerationEngine:
         variation_index: int | None = None,
         status: VariationProgressStatus | None = None,
     ) -> None:
-        if progress_callback:
-            progress_callback(
-                ProgressEvent(
-                    stage=stage,
-                    message=message,
-                    detail=detail,
-                    batch_id=batch_id,
-                    variation_index=variation_index,
-                    status=status,
-                )
-            )
+        if progress_callback is None:
+            return
+        event = ProgressEvent(
+            stage=stage,
+            message=message,
+            detail=detail,
+            batch_id=batch_id,
+            variation_index=variation_index,
+            status=status,
+        )
+        try:
+            progress_callback(event)
+        # A broken listener must not cost the caller a paid-for result.
+        except Exception:
+            logger.exception("Progress callback failed during %s", stage)
 
     def generate(
         self,

@@ -632,3 +632,25 @@ def test_cleanup_failure_does_not_hide_partial_batch(
 
     assert result.status == "partial"
     assert "Failed to remove unsaved generation" in caplog.text
+
+
+@pytest.mark.parametrize("failing_saves", [set(), {2}])
+def test_raising_progress_callback_does_not_change_batch_outcome(
+    monkeypatch, tmp_path, sample_loop, caplog, failing_saves
+):
+    engine = variation_engine(monkeypatch, tmp_path, sample_loop, 3)
+    monkeypatch.setattr(
+        engine.store,
+        "finalize_generation",
+        fail_calls(
+            engine.store.finalize_generation, failing_saves, OSError("file locked")
+        ),
+    )
+    callback = Mock(side_effect=RuntimeError("window closed"))
+
+    result = engine.generate_variations(request(count=3), progress_callback=callback)
+
+    assert result.status == ("partial" if failing_saves else "complete")
+    assert len(result.items) == 3 - len(failing_saves)
+    assert callback.call_count == 8
+    assert "window closed" in caplog.text

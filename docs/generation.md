@@ -293,9 +293,11 @@ not cancel an in-flight provider request. Annotate your callback with
 `conductor_core.ProgressCallback`; it receives one `ProgressEvent`, and Core
 ignores any value it returns.
 
-Core emits the `audio` event after saving the MIDI and history entry. If your
-callback raises at that point, the exception reaches the caller and the saved
-generation remains in history.
+If your callback raises an exception, Core logs it and continues, so a display
+problem cannot lose a paid result. Raising from the callback does not stop a
+generation or a variation batch.
+
+Core emits the `audio` event after saving the MIDI and history entry.
 
 ## Errors
 

@@ -313,7 +313,7 @@ def generate_audio(monkeypatch, tmp_path, sample_loop):
         EngineConfig.from_defaults(artifact_root=tmp_path / "generations")
     )
 
-    def generate(*, render_audio=True, **request_options):
+    def generate(*, render_audio=True, progress_callback=None, **request_options):
         return engine.generate(
             GenerationRequest(
                 key="C",
@@ -323,7 +323,8 @@ def generate_audio(monkeypatch, tmp_path, sample_loop):
                 model="gpt-4o-mini",
                 render_audio=render_audio,
                 **request_options,
-            )
+            ),
+            progress_callback=progress_callback,
         )
 
     return generate
@@ -358,6 +359,21 @@ def test_render_saved_midi_then_use_current_default(generate_audio, render_engin
     assert updated.soundfont == "house.sf2"
     assert Path(updated.audio_path).read_text(encoding="utf-8") == "house.sf2"
     assert result.metadata.audio_status == "not_rendered"
+
+
+def test_raising_progress_callback_does_not_stop_generation(
+    generate_audio, render_engine, caplog
+):
+    def broken(event):
+        raise RuntimeError(f"broken at {event.stage}")
+
+    result = generate_audio(soundfont_path="house.sf2", progress_callback=broken)
+
+    assert Path(result.midi_path).is_file()
+    assert result.audio_path is not None
+    assert result.warnings == []
+    for stage in ("provider_call", "midi", "audio"):
+        assert f"broken at {stage}" in caplog.text
 
 
 def test_render_missing_generation_wraps_lookup_error(render_engine):

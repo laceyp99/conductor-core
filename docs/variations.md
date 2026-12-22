@@ -135,7 +135,9 @@ Pass `progress_callback` to `generate_variations()` to receive correlated
 emits its result status: `complete`, `partial`, or `failed`. An error that Core
 raises also emits batch `failed` first. If the manifest cannot be saved, there are
 no item events. Batch
-events have no variation index, while item events use zero-based indexes.
+events have no variation index, while item events use zero-based indexes. As with
+[single-loop generation](generation.md#progress-reporting), Core logs and ignores
+exceptions your callback raises.
 
 Each item's `complete` event marks its saved MIDI. With `render_audio=True`,
 Core finishes saving the batch before rendering previews
