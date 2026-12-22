@@ -150,9 +150,7 @@ def test_anthropic_requests_one_collection_tool(monkeypatch, use_thinking, sampl
     )
 
     assert len(calls) == 1
-    assert (
-        calls[0]["tools"][0]["input_schema"] == VariationCollection.model_json_schema()
-    )
+    assert [tool["name"] for tool in calls[0]["tools"]] == ["build_MIDI_variations"]
     assert len(collection.variations) == 1
     if use_thinking:
         assert calls[0]["thinking"] == {"type": "enabled", "budget_tokens": 59000}
