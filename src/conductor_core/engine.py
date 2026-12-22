@@ -1,6 +1,7 @@
 """Synchronous prompt-to-loop generation engine."""
 
 import json
+import logging
 import os
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
@@ -28,9 +29,12 @@ from conductor_core.variations import (
     VariationBatchMetadata,
     VariationBatchResult,
     VariationDiagnostic,
+    VariationFailure,
     VariationProgressStatus,
     VariationResult,
 )
+
+logger = logging.getLogger(__name__)
 
 # Synchronous progress listener. Core ignores whatever it returns.
 ProgressCallback = Callable[[ProgressEvent], object]
@@ -172,7 +176,12 @@ class LoopGenerationEngine:
         request: VariationGenerationRequest,
         progress_callback: ProgressCallback | None = None,
     ) -> VariationBatchResult:
-        """Generate and persist one ordered, all-or-nothing variation batch."""
+        """Generate one ordered variation batch and save each variation.
+
+        The shared provider response is saved to batch history before any
+        variation. A variation that cannot be saved is returned in ``failures``
+        and does not stop the others.
+        """
         batch_id = uuid4().hex
         self._emit(
             progress_callback,
@@ -248,25 +257,33 @@ class LoopGenerationEngine:
                 )
                 return result
 
-            items = self._persist_variations(
+            items, failures = self._persist_variations(
                 provider_result.variations,
                 request,
                 metadata,
                 progress_callback,
             )
-            self.store.save_variation_history(
-                metadata,
-                tuple(item.generation.id for item in items),
-            )
-            if request.render_audio:
+            if request.render_audio and items:
                 items = self._render_variations(items, request.soundfont_path)
-            result = VariationBatchResult(metadata=metadata, items=tuple(items))
+            diagnostic = None
+            message = "Variation batch complete."
+            if failures:
+                message = (
+                    f"{len(failures)} of {request.count} variations could not be saved."
+                )
+                diagnostic = VariationDiagnostic(code="save_failed", message=message)
+            result = VariationBatchResult(
+                metadata=metadata,
+                items=tuple(items),
+                failures=tuple(failures),
+                diagnostic=diagnostic,
+            )
             self._emit(
                 progress_callback,
                 "variations",
-                "Variation batch complete.",
+                message,
                 batch_id=batch_id,
-                status="complete",
+                status=result.status,
             )
             return result
         except Exception:
@@ -285,26 +302,24 @@ class LoopGenerationEngine:
         request: VariationGenerationRequest,
         metadata: VariationBatchMetadata,
         progress_callback: ProgressCallback | None,
-    ) -> list[VariationResult]:
-        """Persist already-validated variations as ordinary generations.
+    ) -> tuple[list[VariationResult], list[VariationFailure]]:
+        """Save the batch manifest, then each variation as an ordinary generation.
 
-        Prepare all MIDI before finalizing any variation. Finalization,
-        retention and progress events stay in provider order.
+        The manifest comes first so a later failure cannot lose the shared
+        response, usage, cost, or sibling links. Saving, retention and progress
+        events stay in provider order.
         """
         workspaces: list[GenerationWorkspace] = []
         items: list[VariationResult] = []
+        failures: list[VariationFailure] = []
         try:
-            prepared: list[tuple[GenerationWorkspace, tuple[str, ...]]] = []
-            for loop in loops:
-                workspace = self.store.create_generation_workspace()
-                workspaces.append(workspace)
-                midi = MidiFile()
-                midi_warnings = tuple(loop_to_midi(midi, loop))
-                midi.save(workspace.midi_path)
-                prepared.append((workspace, midi_warnings))
+            workspaces.extend(self.store.create_generation_workspace() for _ in loops)
+            self.store.save_variation_history(
+                metadata, tuple(workspace.id for workspace in workspaces)
+            )
 
-            for index, (loop, (workspace, midi_warnings)) in enumerate(
-                zip(loops, prepared, strict=True)
+            for index, (loop, workspace) in enumerate(
+                zip(loops, workspaces, strict=True)
             ):
                 self._emit(
                     progress_callback,
@@ -314,22 +329,47 @@ class LoopGenerationEngine:
                     variation_index=index,
                     status="persisting",
                 )
-                generation = self.store.finalize_generation(
-                    workspace=workspace,
-                    prompt=request.description,
-                    key=request.key,
-                    scale=request.scale,
-                    model=request.model,
-                    provider=metadata.provider,
-                    temperature=request.temperature,
-                    use_thinking=request.use_thinking,
-                    effort=request.effort,
-                    cost=None,
-                    protected_generation_ids=(
-                        *(item.generation.id for item in items),
-                        workspace.id,
-                    ),
-                )
+                try:
+                    midi = MidiFile()
+                    midi_warnings = tuple(loop_to_midi(midi, loop))
+                    midi.save(workspace.midi_path)
+                    generation = self.store.finalize_generation(
+                        workspace=workspace,
+                        prompt=request.description,
+                        key=request.key,
+                        scale=request.scale,
+                        model=request.model,
+                        provider=metadata.provider,
+                        temperature=request.temperature,
+                        use_thinking=request.use_thinking,
+                        effort=request.effort,
+                        cost=None,
+                        protected_generation_ids=(
+                            *(item.generation.id for item in items),
+                            workspace.id,
+                        ),
+                    )
+                # One unsaved variation must not discard its paid-for siblings.
+                except Exception as exc:
+                    logger.exception(
+                        "Failed to save variation %s of batch %s",
+                        index + 1,
+                        metadata.batch_id,
+                    )
+                    message = f"{type(exc).__name__}: {exc}"
+                    failures.append(
+                        VariationFailure(index=index, loop=loop, message=message)
+                    )
+                    self._emit(
+                        progress_callback,
+                        "variations",
+                        f"Could not save variation {index + 1} of {request.count}.",
+                        message,
+                        batch_id=metadata.batch_id,
+                        variation_index=index,
+                        status="failed",
+                    )
+                    continue
                 items.append(
                     VariationResult(
                         index=index,
@@ -346,12 +386,21 @@ class LoopGenerationEngine:
                     variation_index=index,
                     status="complete",
                 )
-            return items
+            return items, failures
         finally:
             finalized_ids = {item.generation.id for item in items}
             for workspace in workspaces:
                 if workspace.id not in finalized_ids:
-                    self.store.cleanup_generation_workspace(workspace)
+                    self._discard_workspace(workspace)
+
+    def _discard_workspace(self, workspace: GenerationWorkspace) -> None:
+        """Remove an unsaved workspace without hiding the batch outcome."""
+        try:
+            self.store.cleanup_generation_workspace(workspace)
+        except (OSError, ValueError) as exc:
+            logger.warning(
+                "Failed to remove unsaved generation %s: %s", workspace.id, exc
+            )
 
     def _render_variations(
         self, items: list[VariationResult], soundfont_path: str | os.PathLike | None

@@ -8,6 +8,28 @@ while its public API is still in initial development.
 
 ## [Unreleased]
 
+## [0.25.0] - 2026-12-21
+
+### Added
+
+- `VariationBatchResult.failures` lists each variation that could not be saved as
+  a `VariationFailure` with its index, validated loop, and error message.
+
+### Changed
+
+- When a variation cannot be saved, `generate_variations()` keeps the saved ones,
+  tries the rest, and returns a `partial` batch, or a `failed` one if none were
+  saved. It previously stopped and raised the storage error. Check
+  `result.status` before treating a batch as complete.
+- If batch history cannot be saved, Core raises the error without saving any
+  variations.
+
+### Fixed
+
+- A failed variation save no longer loses the batch's provider messages, token
+  usage, cost, and links between variations. Core saves them to batch history
+  before the first variation.
+
 ## [0.24.1] - 2026-12-21
 
 ### Added

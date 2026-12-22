@@ -198,7 +198,7 @@ class VariationHistoryUsage(_VariationHistoryContract):
 
 
 class VariationHistoryManifest(_VariationHistoryContract):
-    """Versioned durable index for one successfully persisted variation batch."""
+    """Versioned durable index for one variation batch, saved before its items."""
 
     schema_version: Literal[1] = 1
     batch_id: NonblankString

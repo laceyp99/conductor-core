@@ -30,6 +30,8 @@ result = engine.generate_variations(
 
 for item in result.items:
     print(item.index, item.generation.midi_path)
+for failure in result.failures:
+    print(failure.index, failure.message)
 ```
 
 `count` defaults to 4. `validate_variation_count()` and the request constructor
@@ -72,14 +74,38 @@ retention must serialize requests sharing an artifact root.
 The complete collection is parsed as typed `Loop` data before any artifact is
 created. If one sibling is malformed, Core raises `ProviderResponseError` and
 writes no generation workspace or variation manifest. Setup, credential, transport,
-service, and storage failures also raise; Core does not retry or synthesize
-fallback music.
+and service failures also raise; Core does not retry or synthesize fallback
+music. This rule covers the provider response only. See
+[Saving and partial batches](#saving-and-partial-batches) for storage failures.
 
 A decoded collection with a different length returns an empty failed
 `VariationBatchResult` with a `wrong_count` diagnostic. It creates no child
 artifacts and no manifest. A successful exact-count result contains ordered
 `VariationResult` items, each with its validated loop, finalized ordinary
 `GenerationMetadata`, and any non-fatal MIDI or audio warnings.
+
+## Saving and partial batches
+
+Core saves the batch manifest before any variation, then saves each variation in
+order. The manifest holds the provider messages, usage, cost, and every planned
+generation ID, so they survive if a variation cannot be saved or the process
+stops partway through.
+
+If one variation cannot be saved, Core keeps the saved ones and still tries the
+rest. Check `result.status`:
+
+| Status | Meaning |
+| --- | --- |
+| `complete` | Every variation was saved. `diagnostic` is `None`. |
+| `partial` | `items` holds the saved variations and `failures` the rest. |
+| `failed` | Nothing was saved. `diagnostic.code` is `save_failed` or `wrong_count`. |
+
+Each `VariationFailure` has the variation's `index`, its validated `loop`, and an
+error `message`. The loop exists only in the result, so keep it if you want to
+export it later. Partial and failed saves set `diagnostic.code` to `save_failed`.
+
+If the manifest itself cannot be saved, Core saves no variations and raises the
+original error.
 
 ## Accounting, messages, and prompts
 
@@ -103,12 +129,13 @@ Either override replaces the complete variation system prompt and records
 
 Pass `progress_callback` to `generate_variations()` to receive correlated
 `ProgressEvent` values. A batch emits `started`; each item then emits
-`persisting` and `complete` in provider order; the batch finally emits
-`complete`. A failure emits batch `failed` before Core returns or raises. Batch
+`persisting` and then `complete` or `failed` in provider order; the batch finally
+emits its result status: `complete`, `partial`, or `failed`. An error that Core
+raises also emits batch `failed` first. Batch
 events have no variation index, while item events use zero-based indexes.
 
 Each item's `complete` event marks its saved MIDI. With `render_audio=True`,
-Core saves every variation and the batch history before rendering previews
+Core finishes saving the batch before rendering previews
 on up to `min(count, CPU count, 4)` worker threads. A failed render adds a
 warning to that item. The batch completes after all renders finish.
 To show MIDI first, leave audio off and call
@@ -119,7 +146,7 @@ count.
 
 ## Variation history
 
-Successful children remain ordinary generations under the configured artifact
+Saved children remain ordinary generations under the configured artifact
 root. Core stores one immutable, versioned batch manifest in
 `<artifact_root>/variations/` (by default
 `~/.conductor/core/generations/variations/`). Each artifact root owns its own
@@ -183,11 +210,15 @@ a partial listing.
 
 A lookup has either a record or a `manifest_missing` or `manifest_invalid`
 diagnostic. A record resolves surviving ordinary generations in manifest order.
-Its `missing_generation_ids` identify generations whose directories are absent;
+Its `missing_generation_ids` identify generations whose directories are absent,
+whether they were never saved or were deleted later;
 `invalid_generation_ids` identify existing generations with invalid metadata or
 required artifacts. Read results also report these as `generation_missing` and
 `generation_invalid` diagnostics. Every diagnostic has a stable `code`, a
 `batch_id`, an optional `generation_id`, and a readable `message`.
+A batch can appear in history while its variations are still being saved; those
+not yet saved are reported as `generation_invalid`. An interrupted process can
+leave the same state behind.
 Valid manifests remain in listings even when their generations are missing or
 invalid. Retrieving their history does not restore deleted MIDI or audio files.
 

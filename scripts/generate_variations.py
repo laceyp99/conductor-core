@@ -101,6 +101,9 @@ def main(
             for warning in item.warnings:
                 print(f"- {warning}")
 
+    for failure in result.failures:
+        print(f"\nVariation {failure.index + 1} was not saved: {failure.message}")
+
     return result
 
 

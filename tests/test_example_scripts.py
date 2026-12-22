@@ -60,6 +60,7 @@ def batch_result():
         metadata=SimpleNamespace(batch_id="batch-id", cost=None),
         diagnostic=None,
         items=(),
+        failures=(),
     )
 
 
