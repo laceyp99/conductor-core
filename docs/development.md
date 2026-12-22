@@ -75,42 +75,28 @@ lockfile diff, and rerun the checks. Never edit `uv.lock` by hand.
 
 ## Test coverage
 
-The required Linux Python 3.12 quality job measures the installed
-`conductor_core` package with all extras. To reproduce the check, run
+The required Linux Python 3.12 job checks combined line and branch coverage
+against `fail_under` in `pyproject.toml`. Run the same check locally with
 
 ```bash
-uv run --locked --all-extras --python 3.12 pytest -q --cov=conductor_core --cov-branch --cov-report=term-missing --cov-precision=2 --cov-fail-under=91
+uv run --locked --all-extras --python 3.12 pytest -q --cov
 ```
 
-The job summary shows line, branch, and combined coverage. Only the combined
-percentage has a minimum. The 91% floor leaves about three percentage points
-below the audited baseline and stays fixed until reviewed. Use the per-module
-report to investigate missed paths. Keep direct tests for import failures,
-failed writes, and unsafe deletion even when the overall check passes.
-
-Exercise provider contracts offline with SDK objects where their shape matters.
-Use lightweight fakes for unrelated behavior. When consolidating cases, check
-which failures each case catches and review any coverage lost.
+CI shows separate line and branch totals and a per-module report. Keep direct
+tests for import failures, data corruption, failed writes, and unsafe deletion.
+Use real SDK objects for offline contract tests and lightweight fakes elsewhere.
 
 ## Quality review checklist
 
-Before merging, review the pull request diff, including `pyproject.toml`,
-`.github/workflows/`, and any changed tests or check scripts. Get explicit
-maintainer approval for changes that relax a quality requirement, even when
-CI passes.
+Get explicit maintainer approval before relaxing quality requirements or
+adding coverage exclusions.
 
-- **Thresholds**. Has a minimum requirement been lowered? Check the reason
-  and the before-and-after measurements.
-- **Exclusions**. Did any files or branches drop out of testing, type checking,
-  or coverage measurement? Every new coverage exclusion needs a documented
-  reason and explicit maintainer approval.
-- **Suppressions**. Does each new ignore target a specific rule and explain
-  why it is safe? Check for blanket skips and file-wide ignores.
-- **Tests**. When an assertion was weakened or a test removed, verify that
-  the remaining tests still catch the relevant failure. Pay particular
-  attention to corruption or deletion of saved generations.
-- **CI**. Can a required check now be skipped or fail without failing the
-  job? Review changes to triggers, conditions, and commands.
+- **Thresholds**. Justify reductions with before-and-after measurements.
+- **Exclusions**. Document why each new exclusion is necessary.
+- **Suppressions**. Check that each ignore names a rule and explains why it is safe.
+- **Tests**. Verify that remaining tests still catch the same failures after
+  consolidation. Investigate lost coverage.
+- **CI**. Verify required checks still run and propagate failures.
 
 ## Release metadata
 

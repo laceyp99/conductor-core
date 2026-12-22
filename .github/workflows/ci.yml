@@ -54,10 +54,9 @@ jobs:
         run: uv run --locked --all-extras --python 3.12 ty check
       - name: Test with branch coverage
         run: >-
-          uv run --locked --all-extras --python 3.12 pytest -q
-          --cov=conductor_core --cov-branch --cov-report=term-missing
+          uv run --locked --all-extras --python 3.12 pytest -q --cov
+          --cov-report=term
           --cov-report=json:$RUNNER_TEMP/coverage.json
-          --cov-precision=2 --cov-fail-under=91
       - name: Summarize coverage
         if: success() || failure()
         shell: python

@@ -98,6 +98,16 @@ filterwarnings = [
 	'ignore:.*invalid escape sequence::.*google.genai.types',
 ]
 
+[tool.coverage.run]
+source = ["conductor_core"]
+branch = true
+
+[tool.coverage.report]
+# Fixed at three points below the audited Linux baseline, rounded to a whole percent.
+fail_under = 91
+precision = 2
+show_missing = true
+
 [tool.ty.environment]
 python-version = "3.11"
 
