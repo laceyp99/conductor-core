@@ -583,17 +583,33 @@ def test_no_saved_variation_returns_failed_batch_with_unsaved_loops(
     assert record.manifest.cost == 0.5
 
 
-def test_manifest_failure_saves_no_variation(monkeypatch, tmp_path, sample_loop):
+@pytest.mark.parametrize(
+    ("operation", "failing"),
+    [("create_generation_workspace", 2), ("save_variation_history", 1)],
+)
+def test_batch_setup_failure_returns_unsaved_loops_and_writes_nothing(
+    monkeypatch, tmp_path, sample_loop, operation, failing
+):
     engine = variation_engine(monkeypatch, tmp_path, sample_loop, 2)
     monkeypatch.setattr(
-        engine.store, "save_variation_history", Mock(side_effect=OSError("disk full"))
+        engine.store,
+        operation,
+        fail_calls(getattr(engine.store, operation), {failing}, OSError("disk full")),
     )
     events = []
 
-    with pytest.raises(OSError, match="disk full"):
-        engine.generate_variations(request(), progress_callback=events.append)
+    result = engine.generate_variations(
+        request(render_audio=True), progress_callback=events.append
+    )
 
+    assert (result.status, result.items) == ("failed", ())
+    assert [failure.loop for failure in result.failures] == [sample_loop] * 2
+    assert all("disk full" in failure.message for failure in result.failures)
+    assert result.metadata.messages == [{"role": "user", "content": "shared"}]
+    assert result.metadata.usage.total_tokens == 30
+    assert result.metadata.cost == 0.5
     assert list((tmp_path / "generations").glob("gen_*")) == []
+    assert engine.store.list_variation_history().records == ()
     assert [event.status for event in events] == ["started", "failed"]
 
 

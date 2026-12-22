@@ -180,7 +180,8 @@ class LoopGenerationEngine:
 
         The shared provider response is saved to batch history before any
         variation. A variation that cannot be saved is returned in ``failures``
-        and does not stop the others.
+        and does not stop the others. If batch history cannot be saved, nothing
+        is written and every variation is returned in ``failures``.
         """
         batch_id = uuid4().hex
         self._emit(
@@ -313,10 +314,25 @@ class LoopGenerationEngine:
         items: list[VariationResult] = []
         failures: list[VariationFailure] = []
         try:
-            workspaces.extend(self.store.create_generation_workspace() for _ in loops)
-            self.store.save_variation_history(
-                metadata, tuple(workspace.id for workspace in workspaces)
-            )
+            try:
+                workspaces.extend(
+                    self.store.create_generation_workspace() for _ in loops
+                )
+                self.store.save_variation_history(
+                    metadata, tuple(workspace.id for workspace in workspaces)
+                )
+            # Without a manifest, save nothing but return the paid-for loops.
+            except Exception as exc:
+                logger.exception(
+                    "Failed to save history for batch %s", metadata.batch_id
+                )
+                message = (
+                    f"Batch history could not be saved: {type(exc).__name__}: {exc}"
+                )
+                return [], [
+                    VariationFailure(index=index, loop=loop, message=message)
+                    for index, loop in enumerate(loops)
+                ]
 
             for index, (loop, workspace) in enumerate(
                 zip(loops, workspaces, strict=True)

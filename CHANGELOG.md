@@ -21,8 +21,9 @@ while its public API is still in initial development.
   tries the rest, and returns a `partial` batch, or a `failed` one if none were
   saved. It previously stopped and raised the storage error. Check
   `result.status` before treating a batch as complete.
-- If batch history cannot be saved, Core raises the error without saving any
-  variations.
+- If batch history cannot be saved, Core writes nothing and returns a `failed`
+  batch with every loop, the provider messages, usage, and cost. It previously
+  saved the variations and raised the error.
 
 ### Fixed
 

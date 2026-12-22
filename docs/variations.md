@@ -104,8 +104,10 @@ Each `VariationFailure` has the variation's `index`, its validated `loop`, and a
 error `message`. The loop exists only in the result, so keep it if you want to
 export it later. Partial and failed saves set `diagnostic.code` to `save_failed`.
 
-If the manifest itself cannot be saved, Core saves no variations and raises the
-original error.
+If the manifest itself cannot be saved, Core writes nothing and returns a
+`failed` result. `failures` holds every loop, and `metadata` still has the
+messages, usage, and cost. That batch has no history record, so the result is the
+only copy.
 
 ## Accounting, messages, and prompts
 
@@ -131,7 +133,8 @@ Pass `progress_callback` to `generate_variations()` to receive correlated
 `ProgressEvent` values. A batch emits `started`; each item then emits
 `persisting` and then `complete` or `failed` in provider order; the batch finally
 emits its result status: `complete`, `partial`, or `failed`. An error that Core
-raises also emits batch `failed` first. Batch
+raises also emits batch `failed` first. If the manifest cannot be saved, there are
+no item events. Batch
 events have no variation index, while item events use zero-based indexes.
 
 Each item's `complete` event marks its saved MIDI. With `render_audio=True`,
