@@ -1,9 +1,14 @@
+import json
 from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
 
 pytest.importorskip("openai")
+
+import httpx2
+from openai import OpenAI
+from openai.types.responses import Response, ResponseReasoningItem
 
 from conductor_core import ProviderAuthenticationError, ProviderRateLimitError
 from conductor_core import models as objects
@@ -12,7 +17,9 @@ from conductor_core.providers._variations import VariationCollection
 
 
 def test_openai_extract_reasoning_ignores_missing_summary():
-    response = SimpleNamespace(output=[SimpleNamespace(type="reasoning")])
+    response = Response.model_construct(
+        output=[ResponseReasoningItem.model_construct(type="reasoning")]
+    )
 
     assert openai_api.extract_reasoning(response) == ""
 
@@ -106,28 +113,62 @@ def test_openai_loop_gen_returns_null_cost_without_usage(monkeypatch, sample_loo
 
 
 def test_openai_requests_one_typed_collection(monkeypatch, sample_loop):
-    calls = []
-    response = SimpleNamespace(
-        output_parsed={"variations": [sample_loop.model_dump()]}, output=[], usage=None
-    )
-    client = SimpleNamespace(
-        close=Mock(),
-        responses=SimpleNamespace(
-            parse=lambda **kwargs: calls.append(kwargs) or response
-        ),
+    requests = []
+
+    def respond(request):
+        requests.append(json.loads(request.content))
+        return httpx2.Response(
+            200,
+            json={
+                "id": "resp",
+                "object": "response",
+                "created_at": 0,
+                "model": "gpt-6-sol",
+                "output": [
+                    {
+                        "id": "rs",
+                        "type": "reasoning",
+                        "summary": [
+                            {"type": "summary_text", "text": "Keep the beat."},
+                            {"type": "summary_text", "text": "Change the melody."},
+                        ],
+                    },
+                    {
+                        "id": "msg",
+                        "type": "message",
+                        "role": "assistant",
+                        "status": "completed",
+                        "content": [
+                            {
+                                "type": "output_text",
+                                "annotations": [],
+                                "text": json.dumps(
+                                    {"variations": [sample_loop.model_dump()]}
+                                ),
+                            }
+                        ],
+                    },
+                ],
+            },
+        )
+
+    client = OpenAI(
+        api_key="unused",
+        http_client=httpx2.Client(transport=httpx2.MockTransport(respond)),
     )
     monkeypatch.setattr(openai_api, "initialize_openai_client", lambda **kwargs: client)
-    monkeypatch.setattr(
-        openai_api.utils,
-        "get_model_info",
-        lambda: {"models": {"OpenAI": {"model": {}}}},
+
+    collection, messages, cost, usage = openai_api.variations_gen(
+        "brief", "gpt-6-sol", use_thinking=True, effort="high"
     )
 
-    collection, _, cost, usage = openai_api.variations_gen("brief", "model")
-
-    assert len(calls) == 1
-    assert calls[0]["text_format"] is VariationCollection
+    assert len(requests) == 1
+    assert requests[0]["text"]["format"]["name"] == VariationCollection.__name__
     assert list(collection.variations) == [sample_loop]
+    assert messages[-2:] == [
+        {"role": "assistant", "content": "Keep the beat.\nChange the melody.\n"},
+        {"role": "assistant", "content": collection.model_dump_json()},
+    ]
     assert cost is None
     assert usage is None
 

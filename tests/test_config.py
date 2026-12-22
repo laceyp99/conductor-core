@@ -13,16 +13,18 @@ from conductor_core import (
 from conductor_core.models import Loop
 
 
-def make_request(**overrides):
-    values = {
-        "key": "C",
-        "scale": "Major",
-        "description": "warm rhodes loop",
-        "model": "gpt-4o-mini",
-        "provider": "OpenAI",
-    }
-    values.update(overrides)
-    return GenerationRequest(**values)
+def make_request(
+    *,
+    key="C",
+    scale="Major",
+    description="warm rhodes loop",
+    model="gpt-4o-mini",
+    provider="OpenAI",
+    **options,
+):
+    return GenerationRequest(
+        key, scale, description, model, provider=provider, **options
+    )
 
 
 @pytest.mark.parametrize(

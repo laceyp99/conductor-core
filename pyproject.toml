@@ -60,6 +60,7 @@ providers = [
 [dependency-groups]
 dev = [
 	"pytest>=9.0.3,<10",
+	"pytest-cov>=7,<8",
 	"ruff>=0.16,<0.17",
 	"ty>=0.0.84,<0.1",
 ]
@@ -97,11 +98,21 @@ filterwarnings = [
 	'ignore:.*invalid escape sequence::.*google.genai.types',
 ]
 
+[tool.coverage.run]
+source = ["conductor_core"]
+branch = true
+
+[tool.coverage.report]
+# Fixed at three points below the audited Linux baseline, rounded to a whole percent.
+fail_under = 91
+precision = 2
+show_missing = true
+
 [tool.ty.environment]
 python-version = "3.11"
 
 [tool.ty.src]
-include = ["src"]
+include = ["src", "scripts", ".github/scripts", "tests"]
 
 [tool.ty.terminal]
 error-on-warning = true

@@ -17,17 +17,16 @@ from conductor_core import (
 from conductor_core import engine as engine_module
 
 
-def request(**overrides):
-    values = {
-        "key": "C",
-        "scale": "Major",
-        "description": "warm keys",
-        "model": "gpt-4o-mini",
-        "provider": "OpenAI",
-        "count": 2,
-    }
-    values.update(overrides)
-    return VariationGenerationRequest(**values)
+def request(*, count=2, **options):
+    return VariationGenerationRequest(
+        key="C",
+        scale="Major",
+        description="warm keys",
+        model="gpt-4o-mini",
+        provider="OpenAI",
+        count=count,
+        **options,
+    )
 
 
 def provider_result(variations, **overrides):
@@ -198,6 +197,7 @@ def test_generate_variations_persists_ordered_children_and_one_manifest(
     assert captured["request_timeout"] == 3.0
     assert result.metadata.prompt_version == "override"
     assert result.metadata.cost == 0.5
+    assert result.metadata.usage is not None
     assert result.metadata.usage.total_tokens == 30
     assert [event.status for event in events] == [
         "started",
@@ -275,6 +275,7 @@ def test_wrong_count_returns_failure_without_artifacts_or_manifest(
     )
     result = engine.generate_variations(request(), progress_callback=events.append)
     assert result.status == "failed"
+    assert result.diagnostic is not None
     assert result.diagnostic.code == "wrong_count"
     assert result.items == ()
     assert [event.status for event in events] == ["started", "failed"]
@@ -344,8 +345,10 @@ def test_variation_audio_failure_warns_only_affected_item(
     assert first.generation.audio_path is None
     assert first.generation.soundfont is None
     assert second.warnings == ()
+    assert second.generation.audio_path is not None
     assert Path(second.generation.audio_path).read_bytes() == b"audio"
     record = engine.store.get_variation_history(result.metadata.batch_id).record
+    assert record is not None
     assert [g.audio_status for g in record.generations] == ["not_rendered", "present"]
     assert all(Path(g.midi_path).is_file() for g in record.generations)
 
@@ -355,7 +358,7 @@ def test_variation_audio_renders_with_config_default_soundfont(
 ):
     rendered = []
 
-    def fake_midi_to_mp3(midi_path, output_path=None, soundfont_name=None):
+    def fake_midi_to_mp3(midi_path, output_path, soundfont_name=None):
         Path(output_path).write_bytes(b"audio")
         rendered.append(soundfont_name)
         return output_path
@@ -384,6 +387,7 @@ def test_variation_audio_renders_with_config_default_soundfont(
     assert rendered == [str(tmp_path / "soundfonts" / "house.sf2")] * 2
     for item in result.items:
         assert item.warnings == ()
+        assert item.generation.audio_path is not None
         assert Path(item.generation.audio_path).read_bytes() == b"audio"
         assert item.generation.soundfont == "house.sf2"
 
@@ -395,7 +399,7 @@ def test_variation_history_precedes_parallel_renders_in_provider_order(
     second_rendered = threading.Event()
     events = []
 
-    def fake_midi_to_mp3(midi_path, output_path=None, soundfont_name=None):
+    def fake_midi_to_mp3(midi_path, output_path, soundfont_name=None):
         (record,) = engine.store.list_variation_history().records
         assert [g.id for g in record.generations] == ["first", "second"]
         assert all(Path(g.midi_path).is_file() for g in record.generations)
@@ -429,10 +433,9 @@ def test_variation_history_precedes_parallel_renders_in_provider_order(
     assert result.status == "complete"
     assert [item.generation.id for item in result.items] == ["first", "second"]
     assert [item.warnings for item in result.items] == [(), ()]
-    assert all(
-        Path(item.generation.audio_path).read_bytes() == b"audio"
-        for item in result.items
-    )
+    for item in result.items:
+        assert item.generation.audio_path is not None
+        assert Path(item.generation.audio_path).read_bytes() == b"audio"
     assert [(event.variation_index, event.status) for event in events] == [
         (None, "started"),
         (0, "persisting"),
@@ -442,6 +445,7 @@ def test_variation_history_precedes_parallel_renders_in_provider_order(
         (None, "complete"),
     ]
     record = engine.store.get_variation_history(result.metadata.batch_id).record
+    assert record is not None
     assert record.manifest.generation_ids == ("first", "second")
 
 
@@ -459,7 +463,7 @@ def test_variation_audio_worker_count_is_capped(
         workers.append(max_workers)
         return real_executor(max_workers=max_workers, **kwargs)
 
-    def fake_midi_to_mp3(midi_path, output_path=None, soundfont_name=None):
+    def fake_midi_to_mp3(midi_path, output_path, soundfont_name=None):
         Path(output_path).write_bytes(b"audio")
         return output_path
 

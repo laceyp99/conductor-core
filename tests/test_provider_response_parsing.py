@@ -12,6 +12,8 @@ pytest.importorskip("google.genai")
 pytest.importorskip("ollama")
 pytest.importorskip("openai")
 
+from google.genai.types import Candidate, Content, GenerateContentResponse
+
 from conductor_core import models as objects
 from conductor_core import music, routing
 from conductor_core.errors import ProviderResponseError
@@ -415,15 +417,15 @@ def test_claude_streaming_usage_keeps_baseline_when_delta_omits_fields():
 
 
 def test_gemini_process_output_rejects_empty_candidates():
-    response = SimpleNamespace(candidates=[])
+    response = GenerateContentResponse(candidates=[])
 
     with pytest.raises(ProviderResponseError, match="did not include any candidates"):
         gemini_api.process_output(response)
 
 
 def test_gemini_process_output_rejects_missing_parts():
-    response = SimpleNamespace(
-        candidates=[SimpleNamespace(content=SimpleNamespace(parts=[]))]
+    response = GenerateContentResponse(
+        candidates=[Candidate(content=Content(parts=[]))]
     )
 
     with pytest.raises(
@@ -461,6 +463,7 @@ def test_claude_loop_gen_omits_cache_control_for_short_system_prompt(
     assert isinstance(midi_loop, objects.Loop)
     assert "cache_control" not in captured["system"][0]
     assert messages[0] == {"role": "system", "content": "short system prompt"}
+    assert cost is not None
     assert cost > 0
 
 

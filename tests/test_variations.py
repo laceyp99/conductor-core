@@ -17,16 +17,15 @@ from conductor_core import (
 from conductor_core.storage import GenerationMetadata
 
 
-def metadata(**overrides):
-    values = {
-        "batch_id": "batch-97",
-        "model": "test-model",
-        "provider": "test-provider",
-        "requested_count": 2,
-        "received_count": 2,
-    }
-    values.update(overrides)
-    return VariationBatchMetadata(**values)
+def metadata(*, received_count=2, **options):
+    return VariationBatchMetadata(
+        batch_id="batch-97",
+        model="test-model",
+        provider="test-provider",
+        requested_count=2,
+        received_count=received_count,
+        **options,
+    )
 
 
 def generation(index=0):
@@ -107,10 +106,11 @@ def test_complete_batch_round_trip_preserves_order_warnings_and_unicode(sample_l
     )
 
     encoded = batch.model_dump_json()
-    assert json.loads(encoded)["metadata"]["messages"][0]["content"] == "variation 🎵"
+    payload = json.loads(encoded)
+    assert payload["items"][0]["generation"]["cost"] is None
+    assert payload["metadata"]["messages"][0]["content"] == "variation 🎵"
     assert VariationBatchResult.model_validate_json(encoded) == batch
     assert batch.status == "complete"
-    assert batch.items[0].generation.cost is None
 
 
 @pytest.mark.parametrize("received_count", [0, 1, 3])
@@ -152,8 +152,12 @@ def test_wrong_count_requires_specific_diagnostic_and_rejects_items(sample_loop)
 
 
 def test_progress_event_rejects_unknown_variation_status():
-    with pytest.raises((TypeError, ValueError)):
-        ProgressEvent(stage="variations", message="Working", status="unknown")
+    with pytest.raises(ValueError, match="unknown variation progress status"):
+        ProgressEvent(
+            stage="variations",
+            message="Working",
+            status="unknown",  # ty: ignore[invalid-argument-type]  # Exercise runtime validation.
+        )
 
 
 @pytest.mark.parametrize("status", ["started", "persisting", "complete", "failed"])

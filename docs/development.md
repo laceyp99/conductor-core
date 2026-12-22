@@ -56,8 +56,9 @@ SDK in the case or its helper so installed providers and metadata-only tests run
 
 Ty is a development-only dependency, with its exact version resolved in `uv.lock`.
 The [Ty configuration](https://docs.astral.sh/ty/reference/configuration/) targets
-Python 3.11 and checks `src/`; tests and examples are not part of the required
-source baseline. Errors and warnings both fail the command. Do not use blanket or file-wide suppressions: an unavoidable suppression
+Python 3.11 and checks `src/`, `scripts/`, `.github/scripts/`, and `tests/`.
+Errors and warnings both fail the command. Do not use blanket or file-wide
+suppressions. An unavoidable suppression
 must name its specific rule and include a comment explaining why it is safe.
 
 The consumer command checks the wheel in `dist/` that matches the current project
@@ -66,11 +67,36 @@ bare-wheel installation outside the checkout and checks `tests/typing/consumer.p
 It verifies existing and variation APIs, named routing results, progress callbacks,
 artifact storage, and the packaged `py.typed` marker, and confirms that an invalid
 request is rejected by the checker. It does not call a provider or render audio.
-The CI quality/build job runs both the Ty source baseline and the installed-wheel
+The CI quality/build job runs both the repository Ty check and the installed-wheel
 typing check on pull requests and pushes to `main`.
 
 When intentionally updating dependencies, run `uv lock --upgrade`, review the
 lockfile diff, and rerun the checks. Never edit `uv.lock` by hand.
+
+## Test coverage
+
+The required Linux Python 3.12 job checks combined line and branch coverage
+against `fail_under` in `pyproject.toml`. Run the same check locally with
+
+```bash
+uv run --locked --all-extras --python 3.12 pytest -q --cov
+```
+
+CI shows separate line and branch totals and a per-module report. Keep direct
+tests for import failures, data corruption, failed writes, and unsafe deletion.
+Use real SDK objects for offline contract tests and lightweight fakes elsewhere.
+
+## Quality review checklist
+
+Get explicit maintainer approval before relaxing quality requirements or
+adding coverage exclusions.
+
+- **Thresholds**. Justify reductions with before-and-after measurements.
+- **Exclusions**. Document why each new exclusion is necessary.
+- **Suppressions**. Check that each ignore names a rule and explains why it is safe.
+- **Tests**. Verify that remaining tests still catch the same failures after
+  consolidation. Investigate lost coverage.
+- **CI**. Verify required checks still run and propagate failures.
 
 ## Release metadata
 

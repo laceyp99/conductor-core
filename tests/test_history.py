@@ -176,11 +176,9 @@ def test_generation_metadata_distinguishes_unrecorded_and_explicit_reasoning_set
         "midi_path": "loop.mid",
     }
 
-    unrecorded = history.GenerationMetadata(**common_fields)
-    explicit = history.GenerationMetadata(
-        **common_fields,
-        use_thinking=False,
-        effort="low",
+    unrecorded = history.GenerationMetadata.model_validate(common_fields)
+    explicit = history.GenerationMetadata.model_validate(
+        {**common_fields, "use_thinking": False, "effort": "low"}
     )
 
     assert unrecorded.use_thinking is None
@@ -379,6 +377,29 @@ def test_finalize_generation_merges_and_deduplicates_protection(tmp_path):
     assert prior_directories["protected"].is_dir()
     assert prior_directories["newer"].is_dir()
     assert not prior_directories["older"].exists()
+
+
+def test_failed_metadata_replacement_preserves_saved_generation(tmp_path, monkeypatch):
+    store = history.FilesystemArtifactStore(tmp_path)
+    workspace = store.create_generation_workspace()
+    Path(workspace.midi_path).write_bytes(b"original midi")
+    saved = store.finalize_generation(workspace, **_generation_fields())
+    directory = Path(workspace.directory)
+    original = {path.name: path.read_bytes() for path in directory.iterdir()}
+    real_replace = os.replace
+
+    def deny_metadata_replace(source, destination):
+        if Path(destination) == Path(workspace.metadata_path):
+            raise PermissionError("metadata locked")
+        return real_replace(source, destination)
+
+    monkeypatch.setattr(os, "replace", deny_metadata_replace)
+    with pytest.raises(PermissionError, match="metadata locked"):
+        store.finalize_generation(workspace, **_generation_fields(prompt="changed"))
+
+    assert store.cleanup_generation_workspace(workspace) is False
+    assert store.get_generation(workspace.id) == saved
+    assert {path.name: path.read_bytes() for path in directory.iterdir()} == original
 
 
 def test_finalize_generation_replaces_hard_linked_metadata_without_overwriting_target(
@@ -820,6 +841,26 @@ def test_enforce_limit_counts_generation_missing_midi(
     history._enforce_limit(isolated_history_dir, max_generations=1)
 
     assert {path.name for path in isolated_history_dir.iterdir()} == {"gen_newer"}
+
+
+def test_retention_delete_failure_preserves_new_and_locked_generations(
+    tmp_path, monkeypatch, caplog
+):
+    store = history.FilesystemArtifactStore(tmp_path, max_generations=1)
+    locked = finalize_generation(store, "locked", monkeypatch)
+    real_rmtree = shutil.rmtree
+
+    def deny_locked(path, *args, **kwargs):
+        if Path(path) == Path(locked.midi_path).parent:
+            raise PermissionError("generation locked")
+        return real_rmtree(path, *args, **kwargs)
+
+    monkeypatch.setattr(shutil, "rmtree", deny_locked)
+    new = finalize_generation(store, "new", monkeypatch)
+
+    assert "generation locked" in caplog.text
+    assert store.get_generation("locked") == locked
+    assert store.get_generation("new") == new
 
 
 def test_enforce_limit_does_not_delete_active_workspace(tmp_path, monkeypatch):

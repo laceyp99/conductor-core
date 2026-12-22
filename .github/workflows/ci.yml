@@ -50,10 +50,28 @@ jobs:
         run: uv run --locked --all-extras --python 3.12 ruff format --check .
       - name: Ruff lint
         run: uv run --locked --all-extras --python 3.12 ruff check .
-      - name: Ty source baseline
+      - name: Ty check
         run: uv run --locked --all-extras --python 3.12 ty check
-      - name: Test
-        run: uv run --locked --all-extras --python 3.12 pytest -q
+      - name: Test with branch coverage
+        run: >-
+          uv run --locked --all-extras --python 3.12 pytest -q --cov
+          --cov-report=term
+          --cov-report=json:$RUNNER_TEMP/coverage.json
+      - name: Summarize coverage
+        if: success() || failure()
+        shell: python
+        run: |
+          import json
+          import os
+          from pathlib import Path
+
+          report = Path(os.environ["RUNNER_TEMP"]) / "coverage.json"
+          if report.exists():
+              totals = json.loads(report.read_text())["totals"]
+              with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
+                  print(f"Lines {totals['percent_statements_covered']:.2f}% · "
+                        f"Branches {totals['percent_branches_covered']:.2f}% · "
+                        f"Combined {totals['percent_covered']:.2f}%", file=summary)
       - name: Build
         run: uv build --clear
       - name: Check installed-wheel typing
