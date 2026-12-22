@@ -50,7 +50,7 @@ jobs:
         run: uv run --locked --all-extras --python 3.12 ruff format --check .
       - name: Ruff lint
         run: uv run --locked --all-extras --python 3.12 ruff check .
-      - name: Ty source baseline
+      - name: Ty check
         run: uv run --locked --all-extras --python 3.12 ty check
       - name: Test
         run: uv run --locked --all-extras --python 3.12 pytest -q

@@ -56,8 +56,9 @@ SDK in the case or its helper so installed providers and metadata-only tests run
 
 Ty is a development-only dependency, with its exact version resolved in `uv.lock`.
 The [Ty configuration](https://docs.astral.sh/ty/reference/configuration/) targets
-Python 3.11 and checks `src/`; tests and examples are not part of the required
-source baseline. Errors and warnings both fail the command. Do not use blanket or file-wide suppressions: an unavoidable suppression
+Python 3.11 and checks `src/`, `scripts/`, and `.github/scripts/`.
+Errors and warnings both fail the command. Do not use blanket or file-wide
+suppressions. An unavoidable suppression
 must name its specific rule and include a comment explaining why it is safe.
 
 The consumer command checks the wheel in `dist/` that matches the current project
@@ -66,11 +67,30 @@ bare-wheel installation outside the checkout and checks `tests/typing/consumer.p
 It verifies existing and variation APIs, named routing results, progress callbacks,
 artifact storage, and the packaged `py.typed` marker, and confirms that an invalid
 request is rejected by the checker. It does not call a provider or render audio.
-The CI quality/build job runs both the Ty source baseline and the installed-wheel
+The CI quality/build job runs both the repository Ty check and the installed-wheel
 typing check on pull requests and pushes to `main`.
 
 When intentionally updating dependencies, run `uv lock --upgrade`, review the
 lockfile diff, and rerun the checks. Never edit `uv.lock` by hand.
+
+## Quality review checklist
+
+Before merging, review the pull request diff, including `pyproject.toml`,
+`.github/workflows/`, and any changed tests or check scripts. Get explicit
+maintainer approval for changes that relax a quality requirement, even when
+CI passes.
+
+- **Thresholds**. Has a minimum requirement been lowered? Check the reason
+  and the before-and-after measurements.
+- **Exclusions**. Did any files or branches drop out of testing, type checking,
+  or coverage measurement? Identify what would go unchecked.
+- **Suppressions**. Does each new ignore target a specific rule and explain
+  why it is safe? Check for blanket skips and file-wide ignores.
+- **Tests**. When an assertion was weakened or a test removed, verify that
+  the remaining tests still catch the relevant failure. Pay particular
+  attention to corruption or deletion of saved generations.
+- **CI**. Can a required check now be skipped or fail without failing the
+  job? Review changes to triggers, conditions, and commands.
 
 ## Release metadata
 
