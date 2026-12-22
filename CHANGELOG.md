@@ -26,7 +26,8 @@ while its public API is still in initial development.
   saved the variations and raised the error.
 - Core logs and ignores exceptions raised by a progress callback, for single
   loops and variation batches. They previously stopped the request and could lose
-  a paid result. A callback can no longer stop a generation by raising.
+  a paid result. Raising an `Exception` from a callback no longer stops a
+  generation. Configure logging to see these errors.
 
 ### Fixed
 
