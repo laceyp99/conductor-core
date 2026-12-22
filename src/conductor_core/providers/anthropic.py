@@ -8,6 +8,7 @@ from collections.abc import Iterable, Mapping
 from contextlib import closing
 from typing import TYPE_CHECKING, Any, Literal, NoReturn, NotRequired, cast
 
+from pydantic import BaseModel
 from typing_extensions import TypedDict
 
 if TYPE_CHECKING:
@@ -243,11 +244,32 @@ def build_system_prompt_block(loop_prompt: str) -> TextBlockParam:
     return block
 
 
+def _output_tool(
+    name: str, description: str, output_type: type[BaseModel]
+) -> ToolUnionParam:
+    """Build a strict tool, so the API enforces the output's structure.
+
+    Strict schemas reject numeric ranges. The SDK moves those into descriptions,
+    and Core still checks them when it validates the output.
+    """
+    from anthropic import transform_schema
+
+    return {
+        "name": name,
+        "description": description,
+        "input_schema": transform_schema(output_type),
+        "strict": True,
+    }
+
+
 def process_streaming_response(
     completion: Iterable[Any],
     expected_tool_name: str | None = None,
 ) -> dict[str, Any]:
-    """Extract text, tool JSON, and usage; reject streams without message_stop."""
+    """Extract text, tool JSON, and usage.
+
+    Reject streams without message_stop and output that never matched the schema.
+    """
     output = {
         "loop": "",
         "text": "",
@@ -333,6 +355,15 @@ def process_streaming_response(
         elif chunk.type == "message_delta":
             if hasattr(chunk, "usage"):
                 apply_usage(chunk.usage)
+            # Claude models after 5.5 can stop this way, with the tool call
+            # missing or cut short. SDK types up to 1.8.0 don't list this reason.
+            stop_reason = getattr(getattr(chunk, "delta", None), "stop_reason", None)
+            if stop_reason == "schema_enforcement_failed":
+                raise ProviderResponseError(
+                    "Anthropic",
+                    "model could not match the output schema "
+                    f"(stop_reason: {stop_reason}). Trying again can succeed.",
+                )
         elif chunk.type == "message_stop":
             break
     else:
@@ -363,20 +394,16 @@ def loop_gen(
     )
 
     loop_prompt = system_prompt or utils.get_loop_prompt()
-    tools: list[ToolUnionParam] = [
-        {
-            "name": "build_MIDI_loop",
-            "description": "builds a music loop in MIDI format",
-            "input_schema": objects.Loop.model_json_schema(),
-        }
-    ]
-
     api_params: _AnthropicRequest = {
         "model": model,
         "max_tokens": model_config["max_tokens"],
         "system": [build_system_prompt_block(loop_prompt)],
         "messages": [{"role": "user", "content": prompt}],
-        "tools": tools,
+        "tools": [
+            _output_tool(
+                "build_MIDI_loop", "builds a music loop in MIDI format", objects.Loop
+            )
+        ],
         "tool_choice": {
             "type": "tool",
             "name": "build_MIDI_loop",
@@ -465,11 +492,11 @@ def variations_gen(
         "system": [build_system_prompt_block(loop_prompt)],
         "messages": [{"role": "user", "content": prompt}],
         "tools": [
-            {
-                "name": "build_MIDI_variations",
-                "description": "builds ordered music-loop variations",
-                "input_schema": VariationCollection.model_json_schema(),
-            }
+            _output_tool(
+                "build_MIDI_variations",
+                "builds ordered music-loop variations",
+                VariationCollection,
+            )
         ],
         "tool_choice": {
             "type": "tool",
@@ -479,6 +506,16 @@ def variations_gen(
         "stream": True,
     }
     _apply_thinking_params(api_params, model_config, temp, use_thinking, effort)
+    if api_params["tool_choice"]["type"] == "auto":
+        # The shared prompt asks for a JSON object, which Claude can write as
+        # text when the tool is not forced.
+        api_params["system"].append(
+            {
+                "type": "text",
+                "text": "Return the JSON object by calling the "
+                "build_MIDI_variations tool. Do not write it as text.",
+            }
+        )
     with closing(
         initialize_anthropic_client(
             api_key=api_key,
