@@ -60,9 +60,15 @@ checks unless the task or environment prevents it; report anything skipped.
 - Keep provider services lazy and import-safe; never require a live service at import time.
 - Prefer metadata-driven model capabilities over hard-coded model exceptions.
 - Do not make live provider calls or run broad evaluations unless explicitly requested.
+  For paid requests to any provider, get the developer's approval for the
+  estimated cost or a spending limit before making calls.
 - Treat FluidSynth and FFmpeg as optional external tools.
 - Do not commit generated MIDI, audio, histories, build output, or credentials.
-- Keep relevant documentation and the changelog in sync with behavior changes.
+- Record user-visible changes in the changelog. For routine model additions
+  and metadata updates, the registry and a short changelog entry are enough.
+  Do not add per-model sections, lists, or examples to the README or guides.
+  Edit an existing guide where a caller must do something differently or an
+  existing statement or example would become inaccurate.
 
 ## Pull requests
 
@@ -72,8 +78,9 @@ checks unless the task or environment prevents it; report anything skipped.
 - State the problem in one or two sentences, then explain the fix.
 - Rebase onto the latest `main` before opening a pull request.
 - Carry release metadata in the pull request: bump `pyproject.toml` above the
-  version on `main` and add a matching user-facing `[x.y.z]` section to
-  `CHANGELOG.md`. Merging to `main` tags and publishes the release.
+  version on `main`, sync `uv.lock`, add a matching user-facing
+  `## [x.y.z] - YYYY-MM-DD` section to `CHANGELOG.md`, and update Git install
+  pins in `README.md` and `docs/`. Merging to `main` tags and publishes the release.
 - Model support PRs (new models or metadata updates for an existing provider)
   are patch bumps, since they add no breaking changes.
 - Skip release metadata only for `test`, `ci`, `docs`, `style`, or `chore`
