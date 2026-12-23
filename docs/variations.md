@@ -241,7 +241,10 @@ invalid. Retrieving their history does not restore deleted MIDI or audio files.
 History reads do not create directories, rewrite manifests, or repair artifacts.
 Generation deletion and retention never rewrite a manifest, and deleting a
 manifest never deletes a generation. `clear_variation_history()` considers all
-valid manifests.
+valid manifests. Core coordinates manifest updates and deletion across threads
+in the same process. If multiple processes share an artifact root, wait for
+the writer to finish before deleting or clearing active batches. Otherwise
+an in-flight update can restore a deleted manifest and its provider messages.
 
 Variation manifests are retained indefinitely and can accumulate. They include
 provider messages, so applications should apply their own privacy and lifecycle

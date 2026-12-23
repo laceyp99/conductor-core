@@ -3,7 +3,7 @@ import os
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from threading import Barrier
+from threading import Barrier, Event
 
 import pytest
 from history_generations import finalize_generation
@@ -59,6 +59,39 @@ def test_history_survives_brief_manifest_lock(tmp_path, monkeypatch, listing):
         record = store.get_variation_history("busy").record
     assert record is not None
     assert record.manifest.batch_id == "busy"
+
+
+def test_concurrent_delete_cannot_be_undone_by_outcome_update(tmp_path, monkeypatch):
+    writer = storage.FilesystemArtifactStore(tmp_path)
+    reader = storage.FilesystemArtifactStore(tmp_path)
+    manifest = writer.save_variation_history(_metadata(), ["one", "two"]).manifest
+    replacing = Event()
+    deleting = Event()
+    deleted = Event()
+    replace = os.replace
+
+    def pause_before_replace(source, destination):
+        replacing.set()
+        assert deleting.wait(timeout=5)
+        # Give an unguarded delete time to finish before publishing the update.
+        deleted.wait(timeout=0.1)
+        replace(source, destination)
+
+    monkeypatch.setattr(os, "replace", pause_before_replace)
+    with ThreadPoolExecutor(max_workers=1) as executor:
+        update = executor.submit(
+            writer._update_variation_outcomes, manifest, {"one": "saved"}
+        )
+        assert replacing.wait(timeout=5)
+        deleting.set()
+        assert reader.delete_variation_history(manifest.batch_id)
+        deleted.set()
+        update.result()
+
+    assert (
+        reader.get_variation_history(manifest.batch_id).diagnostics[0].code
+        == "manifest_missing"
+    )
 
 
 def test_history_without_recorded_outcomes_reports_unknown(tmp_path):

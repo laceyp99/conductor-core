@@ -43,6 +43,8 @@ logger = logging.getLogger(__name__)
 MAX_GENERATIONS: int | None = None
 
 _T = TypeVar("_T")
+# A delete must not land between checking the original batch and replacing it.
+_MANIFEST_WRITE_GUARD = Lock()
 
 
 def _retry_manifest_access(operation: Callable[[], _T]) -> _T:
@@ -148,7 +150,8 @@ class FilesystemArtifactStore:
             updated = original.model_copy(update={"save_outcomes": outcomes})
             _write_variation_manifest(self.artifact_root, updated, replace=True)
 
-        _retry_manifest_access(update)
+        with _MANIFEST_WRITE_GUARD:
+            _retry_manifest_access(update)
 
     def list_variation_history(self) -> "VariationHistoryListResult":
         """Return all valid batches and diagnostics without changing history."""
@@ -841,7 +844,8 @@ def _list_variation_history(
 def _delete_variation_history(artifact_root: str | Path, batch_id: str) -> bool:
     path = _get_variation_manifest_path(artifact_root, batch_id)
     try:
-        path.unlink()
+        with _MANIFEST_WRITE_GUARD:
+            _retry_manifest_access(path.unlink)
     except FileNotFoundError:
         return False
     except OSError as exc:
