@@ -406,18 +406,22 @@ def test_stage_lifecycle_is_single_use(saved_generation):
 
 def test_staging_failure_releases_lock(saved_generation, monkeypatch):
     store, directory, original = saved_generation
-    mkdir = storage.tempfile.mkdtemp
+    mkdir = storage.os.mkdir
+    attempts = []
 
-    def fail_staging(*args, **kwargs):
+    def fail_staging(path, *args, **kwargs):
+        attempts.append(path)
+        # Windows tempfile retries a denial almost without limit; fail instead.
+        assert len(attempts) == 1, "a denied write must not be retried"
         raise PermissionError("staging denied")
 
-    monkeypatch.setattr(storage.tempfile, "mkdtemp", fail_staging)
+    monkeypatch.setattr(storage.os, "mkdir", fail_staging)
     with (
         pytest.raises(PermissionError, match="staging denied"),
         store.stage_generation_audio("saved"),
     ):
         pytest.fail("stage entered")
-    monkeypatch.setattr(storage.tempfile, "mkdtemp", mkdir)
+    monkeypatch.setattr(storage.os, "mkdir", mkdir)
     with store.stage_generation_audio("saved"):
         pass
     assert store.get_generation("saved") == original

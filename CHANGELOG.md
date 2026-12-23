@@ -34,6 +34,8 @@ while its public API is still in initial development.
 - A failed variation save no longer loses the batch's provider messages, token
   usage, cost, and links between variations. Core saves them to batch history
   before the first variation.
+- On Windows, saving to an existing folder that denies writes now fails right
+  away. It previously retried for hours, so a generation or audio update hung.
 
 ## [0.24.2] - 2026-12-22
 

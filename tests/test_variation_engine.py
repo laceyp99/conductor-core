@@ -613,6 +613,43 @@ def test_batch_setup_failure_returns_unsaved_loops_and_writes_nothing(
     assert [event.status for event in events] == ["started", "failed"]
 
 
+@pytest.mark.parametrize(
+    ("prefix", "attempts", "receipt_saved"),
+    [(".variation-", 1, False), (".metadata-", 2, True)],
+)
+def test_denied_write_returns_unsaved_loops_without_retrying(
+    monkeypatch, tmp_path, sample_loop, prefix, attempts, receipt_saved
+):
+    denied = []
+    real_open = storage.os.open
+
+    def deny(path, *args, **kwargs):
+        if not Path(path).name.startswith(prefix):
+            return real_open(path, *args, **kwargs)
+        denied.append(path)
+        # Windows tempfile retries a denial almost without limit; fail instead.
+        if len(denied) > attempts:
+            pytest.fail("a denied write must not be retried")
+        raise PermissionError("access denied")
+
+    monkeypatch.setattr(storage.os, "open", deny)
+    monkeypatch.setattr(
+        engine_module.routing,
+        "generate_variations",
+        lambda **kwargs: provider_result((sample_loop, sample_loop)),
+    )
+    engine = LoopGenerationEngine(EngineConfig(artifact_root=tmp_path))
+
+    result = engine.generate_variations(request())
+
+    assert len(denied) == attempts
+    assert result.status == "failed"
+    assert [failure.loop for failure in result.failures] == [sample_loop] * 2
+    assert all("access denied" in failure.message for failure in result.failures)
+    lookup = engine.store.get_variation_history(result.metadata.batch_id)
+    assert (lookup.record is not None) is receipt_saved
+
+
 def test_cleanup_failure_does_not_hide_partial_batch(
     monkeypatch, tmp_path, sample_loop, caplog
 ):
