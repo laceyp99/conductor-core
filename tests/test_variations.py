@@ -9,6 +9,7 @@ from conductor_core import (
     VariationBatchMetadata,
     VariationBatchResult,
     VariationDiagnostic,
+    VariationFailure,
     VariationGenerationRequest,
     VariationResult,
     VariationUsage,
@@ -140,6 +141,40 @@ def test_complete_batch_rejects_missing_reordered_or_diagnostic_items(sample_loo
         )
 
 
+def save_failed():
+    return VariationDiagnostic(code="save_failed", message="Not every item saved.")
+
+
+def test_partial_batch_round_trip_keeps_unsaved_loop(sample_loop):
+    failure = VariationFailure(index=0, loop=sample_loop, message="OSError: full")
+    batch = VariationBatchResult(
+        metadata=metadata(),
+        items=(item(1, sample_loop),),
+        failures=(failure,),
+        diagnostic=save_failed(),
+    )
+
+    assert batch.status == "partial"
+    assert VariationBatchResult.model_validate_json(batch.model_dump_json()) == batch
+
+
+def test_unsaved_variations_must_be_explained_and_accounted_for(sample_loop):
+    def failure(index):
+        return VariationFailure(index=index, loop=sample_loop, message="OSError: full")
+
+    with pytest.raises(ValidationError, match="save_failed diagnostic"):
+        VariationBatchResult(
+            metadata=metadata(), items=(item(0, sample_loop),), failures=(failure(1),)
+        )
+    with pytest.raises(ValidationError, match="provider-order"):
+        VariationBatchResult(
+            metadata=metadata(),
+            items=(item(0, sample_loop),),
+            failures=(failure(0),),
+            diagnostic=save_failed(),
+        )
+
+
 def test_wrong_count_requires_specific_diagnostic_and_rejects_items(sample_loop):
     with pytest.raises(ValidationError, match="requires its diagnostic"):
         VariationBatchResult(metadata=metadata(received_count=1))
@@ -175,6 +210,7 @@ def test_public_api_exports_adopted_variation_contracts():
         "VariationBatchStatus",
         "VariationProgressStatus",
         "VariationDiagnostic",
+        "VariationFailure",
         "VariationUsage",
         "VariationBatchMetadata",
         "VariationResult",

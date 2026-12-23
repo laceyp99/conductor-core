@@ -22,13 +22,13 @@ import os
 import re
 import shutil
 import stat
-import tempfile
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path, PureWindowsPath
 from threading import Lock
 from types import TracebackType
-from typing import Annotated, Literal, Optional
+from typing import Annotated, Literal, Optional, TextIO
+from uuid import uuid4
 
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, PrivateAttr
 
@@ -198,7 +198,7 @@ class VariationHistoryUsage(_VariationHistoryContract):
 
 
 class VariationHistoryManifest(_VariationHistoryContract):
-    """Versioned durable index for one successfully persisted variation batch."""
+    """Versioned durable index for one variation batch, saved before its items."""
 
     schema_version: Literal[1] = 1
     batch_id: NonblankString
@@ -434,6 +434,20 @@ def _validate_artifact_file(
     return path
 
 
+def _open_temporary_file(directory: str | Path, prefix: str) -> TextIO:
+    """Create a private text file beside its destination, raising if denied.
+
+    ``tempfile`` is avoided under the artifact root. On Windows it mistakes a
+    folder that denies writes for a name collision and retries for hours.
+    """
+    return open(
+        os.path.join(directory, f"{prefix}{uuid4().hex}.tmp"),
+        "x",
+        encoding="utf-8",
+        opener=lambda path, flags: os.open(path, flags, 0o600),
+    )
+
+
 def _cleanup_temporary_file(path: str) -> None:
     try:
         os.unlink(path)
@@ -462,11 +476,10 @@ def _prepare_metadata_file(path: str, metadata: GenerationMetadata) -> str:
         }
     )
     directory = os.path.dirname(path)
-    file_descriptor, temporary_path = tempfile.mkstemp(
-        prefix=".metadata-", suffix=".tmp", dir=directory
-    )
+    metadata_file = _open_temporary_file(directory, ".metadata-")
+    temporary_path = metadata_file.name
     try:
-        with os.fdopen(file_descriptor, "w", encoding="utf-8") as metadata_file:
+        with metadata_file:
             metadata_file.write(
                 stored.model_dump_json(indent=2, exclude={"audio_status"})
             )
@@ -588,11 +601,10 @@ def _save_variation_history(
     variations_dir = _get_variations_dir(artifact_root)
     variations_dir.mkdir(parents=True, exist_ok=True)
     manifest_path = _get_variation_manifest_path(artifact_root, manifest.batch_id)
-    file_descriptor, temporary_path = tempfile.mkstemp(
-        prefix=".variation-", suffix=".tmp", dir=variations_dir
-    )
+    manifest_file = _open_temporary_file(variations_dir, ".variation-")
+    temporary_path = manifest_file.name
     try:
-        with os.fdopen(file_descriptor, "w", encoding="utf-8") as manifest_file:
+        with manifest_file:
             manifest_file.write(manifest.model_dump_json(indent=2))
         # Publish the complete file without replacing a concurrently created batch.
         os.link(temporary_path, manifest_path)
@@ -1153,9 +1165,12 @@ class GenerationAudioStage:
             _ACTIVE_AUDIO_COMMITS.add(self._key)
         try:
             _load_generation_metadata(self._root, self._workspace.id)
-            self._directory = tempfile.mkdtemp(
-                prefix=_AUDIO_STAGE_PREFIX, dir=self._workspace.directory
+            # Not tempfile.mkdtemp, for the reason given in _open_temporary_file.
+            directory = os.path.join(
+                self._workspace.directory, f"{_AUDIO_STAGE_PREFIX}{uuid4().hex}"
             )
+            os.mkdir(directory, 0o700)
+            self._directory = directory
             self._active = True
             return self
         except BaseException:

@@ -8,6 +8,35 @@ while its public API is still in initial development.
 
 ## [Unreleased]
 
+## [0.25.0] - 2026-12-22
+
+### Added
+
+- `VariationBatchResult.failures` lists each variation that could not be saved as
+  a `VariationFailure` with its index, validated loop, and error message.
+
+### Changed
+
+- When a variation cannot be saved, `generate_variations()` keeps the saved ones,
+  tries the rest, and returns a `partial` batch, or a `failed` one if none were
+  saved. It previously stopped and raised the storage error. Check
+  `result.status` before treating a batch as complete.
+- If batch history cannot be saved, Core writes nothing and returns a `failed`
+  batch with every loop, the provider messages, usage, and cost. It previously
+  saved the variations and raised the error.
+- Core logs and ignores exceptions raised by a progress callback, for single
+  loops and variation batches. They previously stopped the request and could lose
+  a paid result. Raising an `Exception` from a callback no longer stops a
+  generation. Configure logging to see these errors.
+
+### Fixed
+
+- A failed variation save no longer loses the batch's provider messages, token
+  usage, cost, and links between variations. Core saves them to batch history
+  before the first variation.
+- On Windows, saving to an existing folder that denies writes now fails right
+  away. It previously retried for hours, so a generation or audio update hung.
+
 ## [0.24.2] - 2026-12-22
 
 ### Changed

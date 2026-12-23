@@ -487,66 +487,207 @@ def test_variation_audio_worker_count_is_capped(
     assert workers == [expected]
 
 
-def test_finalize_failure_cleans_unfinished_variations_before_any_render(
+def variation_engine(monkeypatch, tmp_path, loop, count):
+    monkeypatch.setattr(
+        engine_module.routing,
+        "generate_variations",
+        lambda **kwargs: provider_result((loop,) * count),
+    )
+    return LoopGenerationEngine(
+        EngineConfig.from_defaults(artifact_root=tmp_path / "generations")
+    )
+
+
+def fail_calls(function, failing, error):
+    """Wrap a function so the given one-based calls raise instead of running."""
+    calls = 0
+
+    def wrapper(*args, **kwargs):
+        nonlocal calls
+        calls += 1
+        if calls in failing:
+            raise error
+        return function(*args, **kwargs)
+
+    return wrapper
+
+
+@pytest.mark.parametrize("step", ["midi", "finalize"])
+def test_one_unsaved_variation_returns_partial_batch_with_shared_history(
+    monkeypatch, tmp_path, sample_loop, step
+):
+    engine = variation_engine(monkeypatch, tmp_path, sample_loop, 3)
+    error = OSError("file locked")
+    if step == "midi":
+        monkeypatch.setattr(
+            engine_module,
+            "loop_to_midi",
+            fail_calls(engine_module.loop_to_midi, {2}, error),
+        )
+    else:
+        monkeypatch.setattr(
+            engine.store,
+            "finalize_generation",
+            fail_calls(engine.store.finalize_generation, {2}, error),
+        )
+    render = Mock(side_effect=RuntimeError("no renderer"))
+    monkeypatch.setattr(engine_module.playback, "midi_to_mp3", render)
+    events = []
+
+    result = engine.generate_variations(
+        request(count=3, render_audio=True), progress_callback=events.append
+    )
+
+    assert result.status == "partial"
+    assert [item.index for item in result.items] == [0, 2]
+    (failure,) = result.failures
+    assert (failure.index, failure.loop) == (1, sample_loop)
+    assert failure.message == "OSError: file locked"
+    assert result.diagnostic.code == "save_failed"
+    assert render.call_count == 2
+    assert [(event.variation_index, event.status) for event in events] == [
+        (None, "started"),
+        (0, "persisting"),
+        (0, "complete"),
+        (1, "persisting"),
+        (1, "failed"),
+        (2, "persisting"),
+        (2, "complete"),
+        (None, "partial"),
+    ]
+
+    record = engine.store.get_variation_history(result.metadata.batch_id).record
+    assert record.manifest.messages == ({"role": "user", "content": "shared"},)
+    assert record.manifest.usage.total_tokens == 30
+    assert record.manifest.cost == 0.5
+    saved_ids = [item.generation.id for item in result.items]
+    assert [generation.id for generation in record.generations] == saved_ids
+    assert record.missing_generation_ids == (record.manifest.generation_ids[1],)
+    assert all(generation.cost is None for generation in record.generations)
+
+
+def test_no_saved_variation_returns_failed_batch_with_unsaved_loops(
     monkeypatch, tmp_path, sample_loop
 ):
-    generation_ids = iter(("first", "second", "third"))
-    monkeypatch.setattr(storage, "_generate_id", lambda: next(generation_ids))
+    engine = variation_engine(monkeypatch, tmp_path, sample_loop, 2)
     monkeypatch.setattr(
-        engine_module.routing,
-        "generate_variations",
-        lambda **kwargs: provider_result((sample_loop,) * 3),
-    )
-    render = Mock()
-    monkeypatch.setattr(engine_module.playback, "midi_to_mp3", render)
-    engine = LoopGenerationEngine(
-        EngineConfig.from_defaults(artifact_root=tmp_path / "generations")
-    )
-    finalize = engine.store.finalize_generation
-    calls = 0
-
-    def fail_second(*args, **kwargs):
-        nonlocal calls
-        calls += 1
-        if calls == 2:
-            raise OSError("disk full")
-        return finalize(*args, **kwargs)
-
-    monkeypatch.setattr(engine.store, "finalize_generation", fail_second)
-
-    with pytest.raises(OSError, match="disk full"):
-        engine.generate_variations(request(count=3, render_audio=True))
-
-    render.assert_not_called()
-    generation_dirs = list((tmp_path / "generations").glob("gen_*"))
-    assert [directory.name for directory in generation_dirs] == ["gen_first"]
-    assert (generation_dirs[0] / "metadata.json").exists()
-    assert not (tmp_path / "generations" / "variations").exists()
-
-
-def test_midi_failure_finalizes_no_variation(monkeypatch, tmp_path, sample_loop):
-    convert = engine_module.loop_to_midi
-    calls = 0
-
-    def fail_second(midi, loop):
-        nonlocal calls
-        calls += 1
-        if calls == 2:
-            raise ValueError("bad loop")
-        return convert(midi, loop)
-
-    monkeypatch.setattr(engine_module, "loop_to_midi", fail_second)
-    monkeypatch.setattr(
-        engine_module.routing,
-        "generate_variations",
-        lambda **kwargs: provider_result((sample_loop,) * 3),
-    )
-    engine = LoopGenerationEngine(
-        EngineConfig.from_defaults(artifact_root=tmp_path / "generations")
+        engine.store, "finalize_generation", Mock(side_effect=OSError("disk full"))
     )
 
-    with pytest.raises(ValueError, match="bad loop"):
-        engine.generate_variations(request(count=3))
+    result = engine.generate_variations(request(render_audio=True))
 
+    assert (result.status, result.items) == ("failed", ())
+    assert [failure.loop for failure in result.failures] == [sample_loop] * 2
     assert list((tmp_path / "generations").glob("gen_*")) == []
-    assert not (tmp_path / "generations" / "variations").exists()
+    record = engine.store.get_variation_history(result.metadata.batch_id).record
+    assert record.manifest.cost == 0.5
+
+
+@pytest.mark.parametrize(
+    ("operation", "failing"),
+    [("create_generation_workspace", 2), ("save_variation_history", 1)],
+)
+def test_batch_setup_failure_returns_unsaved_loops_and_writes_nothing(
+    monkeypatch, tmp_path, sample_loop, operation, failing
+):
+    engine = variation_engine(monkeypatch, tmp_path, sample_loop, 2)
+    monkeypatch.setattr(
+        engine.store,
+        operation,
+        fail_calls(getattr(engine.store, operation), {failing}, OSError("disk full")),
+    )
+    events = []
+
+    result = engine.generate_variations(
+        request(render_audio=True), progress_callback=events.append
+    )
+
+    assert (result.status, result.items) == ("failed", ())
+    assert [failure.loop for failure in result.failures] == [sample_loop] * 2
+    assert all("disk full" in failure.message for failure in result.failures)
+    assert result.metadata.messages == [{"role": "user", "content": "shared"}]
+    assert result.metadata.usage.total_tokens == 30
+    assert result.metadata.cost == 0.5
+    assert list((tmp_path / "generations").glob("gen_*")) == []
+    assert engine.store.list_variation_history().records == ()
+    assert [event.status for event in events] == ["started", "failed"]
+
+
+@pytest.mark.parametrize(
+    ("prefix", "attempts", "receipt_saved"),
+    [(".variation-", 1, False), (".metadata-", 2, True)],
+)
+def test_denied_write_returns_unsaved_loops_without_retrying(
+    monkeypatch, tmp_path, sample_loop, prefix, attempts, receipt_saved
+):
+    denied = []
+    real_open = storage.os.open
+
+    def deny(path, *args, **kwargs):
+        if not Path(path).name.startswith(prefix):
+            return real_open(path, *args, **kwargs)
+        denied.append(path)
+        # Windows tempfile retries a denial almost without limit; fail instead.
+        if len(denied) > attempts:
+            pytest.fail("a denied write must not be retried")
+        raise PermissionError("access denied")
+
+    monkeypatch.setattr(storage.os, "open", deny)
+    monkeypatch.setattr(
+        engine_module.routing,
+        "generate_variations",
+        lambda **kwargs: provider_result((sample_loop, sample_loop)),
+    )
+    engine = LoopGenerationEngine(EngineConfig(artifact_root=tmp_path))
+
+    result = engine.generate_variations(request())
+
+    assert len(denied) == attempts
+    assert result.status == "failed"
+    assert [failure.loop for failure in result.failures] == [sample_loop] * 2
+    assert all("access denied" in failure.message for failure in result.failures)
+    lookup = engine.store.get_variation_history(result.metadata.batch_id)
+    assert (lookup.record is not None) is receipt_saved
+
+
+def test_cleanup_failure_does_not_hide_partial_batch(
+    monkeypatch, tmp_path, sample_loop, caplog
+):
+    engine = variation_engine(monkeypatch, tmp_path, sample_loop, 2)
+    monkeypatch.setattr(
+        engine.store,
+        "finalize_generation",
+        fail_calls(engine.store.finalize_generation, {2}, OSError("file locked")),
+    )
+    monkeypatch.setattr(
+        engine.store,
+        "cleanup_generation_workspace",
+        Mock(side_effect=PermissionError("still locked")),
+    )
+
+    result = engine.generate_variations(request())
+
+    assert result.status == "partial"
+    assert "Failed to remove unsaved generation" in caplog.text
+
+
+@pytest.mark.parametrize("failing_saves", [set(), {2}])
+def test_raising_progress_callback_does_not_change_batch_outcome(
+    monkeypatch, tmp_path, sample_loop, caplog, failing_saves
+):
+    engine = variation_engine(monkeypatch, tmp_path, sample_loop, 3)
+    monkeypatch.setattr(
+        engine.store,
+        "finalize_generation",
+        fail_calls(
+            engine.store.finalize_generation, failing_saves, OSError("file locked")
+        ),
+    )
+    callback = Mock(side_effect=RuntimeError("window closed"))
+
+    result = engine.generate_variations(request(count=3), progress_callback=callback)
+
+    assert result.status == ("partial" if failing_saves else "complete")
+    assert len(result.items) == 3 - len(failing_saves)
+    assert callback.call_count == 8
+    assert "window closed" in caplog.text

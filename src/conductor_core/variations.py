@@ -1,4 +1,4 @@
-"""Provider-independent contracts for complete variation batches."""
+"""Provider-independent contracts for variation batches."""
 
 from typing import Annotated, Literal
 
@@ -8,8 +8,10 @@ from conductor_core.models import Loop
 from conductor_core.provider_types import ProviderMessage
 from conductor_core.storage import GenerationMetadata
 
-VariationBatchStatus = Literal["complete", "failed"]
-VariationProgressStatus = Literal["started", "persisting", "complete", "failed"]
+VariationBatchStatus = Literal["complete", "partial", "failed"]
+VariationProgressStatus = Literal[
+    "started", "persisting", "complete", "partial", "failed"
+]
 VariationCount = Annotated[int, Field(strict=True, ge=2, le=8)]
 NonnegativeInt = Annotated[int, Field(strict=True, ge=0)]
 NonblankString = Annotated[str, Field(strict=True, min_length=1, pattern=r"\S")]
@@ -58,11 +60,29 @@ class VariationResult(_VariationContract):
     warnings: tuple[str, ...] = ()
 
 
+class VariationFailure(_VariationContract):
+    """One validated loop that could not be saved as a generation."""
+
+    index: Annotated[int, Field(strict=True, ge=0, le=7)]
+    loop: Loop
+    message: NonblankString
+
+
 class VariationBatchResult(_VariationContract):
-    """A complete exact-count batch or an empty decoded count failure."""
+    """The saved and unsaved loops of one batch, or an empty count failure.
+
+    Attributes:
+        metadata: Information from the shared provider request.
+        items: Saved variations in provider order.
+        failures: Variations that could not be saved, in provider order.
+        status: "complete" when every variation was saved, "partial" when some
+            were, and "failed" when none were.
+        diagnostic: Why the batch is not complete, or None when it is.
+    """
 
     metadata: VariationBatchMetadata
     items: tuple[VariationResult, ...] = ()
+    failures: tuple[VariationFailure, ...] = ()
     status: VariationBatchStatus = "failed"
     diagnostic: VariationDiagnostic | None = None
 
@@ -82,7 +102,10 @@ class VariationBatchResult(_VariationContract):
             items = value.get("items", ())
             if not isinstance(items, (tuple, list)):
                 raise ValueError("items must be an ordered list or tuple")
-            expected = "complete" if items else "failed"
+            if not items:
+                expected = "failed"
+            else:
+                expected = "partial" if value.get("failures") else "complete"
             if "status" in value and value["status"] != expected:
                 raise ValueError("batch status must agree with item outcomes")
             value["status"] = expected
@@ -92,18 +115,25 @@ class VariationBatchResult(_VariationContract):
     def validate_outcome(self) -> "VariationBatchResult":
         exact_count = self.received_count == self.requested_count
         if not exact_count:
-            if self.items:
+            if self.items or self.failures:
                 raise ValueError("a wrong-count failure must not contain items")
             if self.diagnostic is None or self.diagnostic.code != "wrong_count":
                 raise ValueError("a wrong-count failure requires its diagnostic")
             return self
 
-        if len(self.items) != self.requested_count:
-            raise ValueError("a complete batch must contain the requested item count")
-        if tuple(item.index for item in self.items) != tuple(
-            range(self.requested_count)
+        saved = [item.index for item in self.items]
+        unsaved = [failure.index for failure in self.failures]
+        if len(saved) + len(unsaved) != self.requested_count:
+            raise ValueError("a batch must account for the requested item count")
+        if (
+            saved != sorted(saved)
+            or unsaved != sorted(unsaved)
+            or sorted(saved + unsaved) != list(range(self.requested_count))
         ):
             raise ValueError("items must use contiguous provider-order indexes")
-        if self.diagnostic is not None:
+        if self.failures:
+            if self.diagnostic is None or self.diagnostic.code != "save_failed":
+                raise ValueError("unsaved variations require a save_failed diagnostic")
+        elif self.diagnostic is not None:
             raise ValueError("a complete batch cannot contain a diagnostic")
         return self

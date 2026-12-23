@@ -9,7 +9,8 @@ from unittest.mock import Mock, create_autospec
 
 import pytest
 
-from conductor_core import LoopGenerationEngine, ProgressEvent
+from conductor_core import LoopGenerationEngine, ProgressEvent, VariationFailure
+from conductor_core.models import Loop
 
 SCRIPTS_ROOT = Path(__file__).parents[1] / "scripts"
 
@@ -60,6 +61,7 @@ def batch_result():
         metadata=SimpleNamespace(batch_id="batch-id", cost=None),
         diagnostic=None,
         items=(),
+        failures=(),
     )
 
 
@@ -108,6 +110,21 @@ def test_generate_variations_reports_batch_and_progress(engine, batch_result, ca
     output = capsys.readouterr().out
     assert "variation=1" in output
     assert "persisting" in output
+
+
+def test_generate_variations_prints_recoverable_unsaved_loop(
+    engine, batch_result, capsys, sample_loop
+):
+    script = load_script("generate_variations")
+    batch_result.failures = (
+        VariationFailure(index=1, loop=sample_loop, message="OSError: disk full"),
+    )
+    engine.generate_variations.return_value = batch_result
+
+    script.main(engine=engine)
+
+    last_line = capsys.readouterr().out.splitlines()[-1]
+    assert Loop.model_validate_json(last_line) == sample_loop
 
 
 @pytest.mark.parametrize("name", ["generate_midi", "generate_variations"])

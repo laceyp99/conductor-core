@@ -293,9 +293,13 @@ not cancel an in-flight provider request. Annotate your callback with
 `conductor_core.ProgressCallback`; it receives one `ProgressEvent`, and Core
 ignores any value it returns.
 
-Core emits the `audio` event after saving the MIDI and history entry. If your
-callback raises at that point, the exception reaches the caller and the saved
-generation remains in history.
+If your callback raises an `Exception`, Core logs it and continues, so a display
+problem cannot lose a paid result. Raising one does not stop a generation or a
+variation batch. The error is visible only if your application configures
+[logging](#logging). If your callback does essential work, such as saving state,
+handle its errors inside the callback.
+
+Core emits the `audio` event after saving the MIDI and history entry.
 
 ## Errors
 
@@ -330,8 +334,11 @@ validation, such as an unknown note name; the validation error is the
 `__cause__`. Models can return different output on another attempt, so a
 retry is reasonable. Core does not retry for you.
 
-Provider, response, and MIDI conversion errors are raised to the caller. Core
-removes an unfinished generation workspace when an error occurs after allocation.
+Provider and response errors are raised to the caller. For single loops, MIDI
+conversion and storage errors are raised too, and Core removes the unfinished
+generation workspace. Variation batches return those errors in `result.failures`;
+check `result.status` as described in
+[Saving and partial batches](variations.md#saving-and-partial-batches).
 Callers should catch exceptions at their application boundary and decide how to
 display, retry, or log them.
 

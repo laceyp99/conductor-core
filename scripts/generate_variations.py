@@ -101,6 +101,11 @@ def main(
             for warning in item.warnings:
                 print(f"- {warning}")
 
+    for failure in result.failures:
+        print(f"\nVariation {failure.index + 1} was not saved: {failure.message}")
+        # Storage may be failing, so print the only copy instead of writing a file.
+        print(failure.loop.model_dump_json())
+
     return result
 
 
