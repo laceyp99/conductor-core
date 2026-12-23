@@ -579,6 +579,44 @@ def test_one_unsaved_variation_returns_partial_batch_with_shared_history(
     ]
 
 
+def test_deleting_batch_during_save_keeps_history_deleted(
+    monkeypatch, tmp_path, sample_loop
+):
+    engine = variation_engine(monkeypatch, tmp_path, sample_loop, 3)
+
+    def delete_after_first(event):
+        if event.status == "complete" and event.variation_index == 0:
+            engine.store.delete_variation_history(event.batch_id)
+
+    result = engine.generate_variations(
+        request(count=3), progress_callback=delete_after_first
+    )
+
+    assert len(result.items) == 3
+    history = engine.store.get_variation_history(result.metadata.batch_id)
+    assert history.diagnostics[0].code == "manifest_missing"
+
+
+def test_brief_read_lock_does_not_lose_final_outcome(
+    monkeypatch, tmp_path, sample_loop
+):
+    engine = variation_engine(monkeypatch, tmp_path, sample_loop, 2)
+    replace = os.replace
+    replace_manifest = fail_calls(replace, {2}, PermissionError("reader active"))
+
+    def replace_file(source, destination):
+        if Path(destination).parent.name == "variations":
+            return replace_manifest(source, destination)
+        return replace(source, destination)
+
+    monkeypatch.setattr(os, "replace", replace_file)
+    result = engine.generate_variations(request(count=2))
+    record = engine.store.get_variation_history(result.metadata.batch_id).record
+    assert record.save_outcomes == {
+        item.generation.id: "saved" for item in result.items
+    }
+
+
 @pytest.mark.parametrize("failed_write", [2, 3])
 def test_manifest_write_failure_preserves_results_and_recovers_on_next_write(
     monkeypatch, tmp_path, sample_loop, caplog, failed_write

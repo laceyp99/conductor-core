@@ -39,6 +39,28 @@ def _write_raw_manifest(directory: Path, filename_id: str, **overrides: object) 
     return path
 
 
+@pytest.mark.parametrize("listing", [True, False])
+def test_history_survives_brief_manifest_lock(tmp_path, monkeypatch, listing):
+    store = storage.FilesystemArtifactStore(tmp_path)
+    _write_raw_manifest(tmp_path / "variations", "busy")
+    locked = True
+
+    def open_manifest(*args, **kwargs):
+        nonlocal locked
+        if locked:
+            locked = False
+            raise PermissionError("replacement in progress")
+        return open(*args, **kwargs)
+
+    monkeypatch.setattr(storage, "open", open_manifest, raising=False)
+    if listing:
+        (record,) = store.list_variation_history().records
+    else:
+        record = store.get_variation_history("busy").record
+    assert record is not None
+    assert record.manifest.batch_id == "busy"
+
+
 def test_history_without_recorded_outcomes_reports_unknown(tmp_path):
     store = storage.FilesystemArtifactStore(tmp_path)
     _write_raw_manifest(tmp_path / "variations", "old")

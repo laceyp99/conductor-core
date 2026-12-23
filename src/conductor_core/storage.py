@@ -22,12 +22,14 @@ import os
 import re
 import shutil
 import stat
+import time
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path, PureWindowsPath
 from threading import Lock
 from types import TracebackType
-from typing import Annotated, Literal, Optional, TextIO
+from typing import Annotated, Literal, Optional, TextIO, TypeVar
 from uuid import uuid4
 
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, PrivateAttr
@@ -39,6 +41,17 @@ logger = logging.getLogger(__name__)
 
 # Default generation retention limit; None keeps every generation.
 MAX_GENERATIONS: int | None = None
+
+_T = TypeVar("_T")
+
+
+def _retry_manifest_access(operation: Callable[[], _T]) -> _T:
+    # On Windows a concurrent reader can briefly block replacement and vice versa.
+    try:
+        return operation()
+    except PermissionError:
+        time.sleep(0.01)
+        return operation()
 
 
 @dataclass(frozen=True)
@@ -126,11 +139,16 @@ class FilesystemArtifactStore:
         outcomes: dict[str, Literal["saved", "failed"]],
     ) -> None:
         """Update only the batch published by this generation run."""
-        current = _load_variation_manifest(self.artifact_root, original.batch_id)
-        if current.model_copy(update={"save_outcomes": {}}) != original:
-            raise ValueError("variation batch changed during generation")
-        updated = original.model_copy(update={"save_outcomes": outcomes})
-        _write_variation_manifest(self.artifact_root, updated, replace=True)
+
+        def update() -> None:
+            # Recheck ownership on retry in case history was deleted in the meantime.
+            current = _load_variation_manifest(self.artifact_root, original.batch_id)
+            if current.model_copy(update={"save_outcomes": {}}) != original:
+                raise ValueError("variation batch changed during generation")
+            updated = original.model_copy(update={"save_outcomes": outcomes})
+            _write_variation_manifest(self.artifact_root, updated, replace=True)
+
+        _retry_manifest_access(update)
 
     def list_variation_history(self) -> "VariationHistoryListResult":
         """Return all valid batches and diagnostics without changing history."""
@@ -676,7 +694,9 @@ def _get_variation_history(
 ) -> VariationHistoryLookupResult:
     _validate_batch_id(batch_id)
     try:
-        manifest = _load_variation_manifest(artifact_root, batch_id)
+        manifest = _retry_manifest_access(
+            lambda: _load_variation_manifest(artifact_root, batch_id)
+        )
     except FileNotFoundError:
         return VariationHistoryLookupResult(
             diagnostics=(
@@ -732,7 +752,9 @@ def _read_variation_manifest_for_listing(
     VariationHistoryManifest | None, int | None, VariationHistoryDiagnostic | None
 ]:
     try:
-        manifest = _load_variation_manifest(artifact_root, batch_id)
+        manifest = _retry_manifest_access(
+            lambda: _load_variation_manifest(artifact_root, batch_id)
+        )
         if manifest.created_at.utcoffset() is None:
             path = _get_variation_manifest_path(artifact_root, batch_id)
             order = (
