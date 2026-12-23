@@ -14,46 +14,19 @@ Use these notes to keep edits aligned with Conductor Core and its current suite 
 - `tests/`: Core registry, provider, routing, and response-parsing coverage.
 - `AGENTS.md`: repository guidance when present.
 
-When downstream projects are available, check their own repositories rather
-than assuming they are siblings of Core:
-
-- Conductor Main's model dropdowns and metadata-driven temperature, thinking,
-  and effort controls.
-- Conductor Eval's model selection, rate limits, and reasoning variations.
-
 ## Model Registry Schema
 
-The current schema is provider keyed under `models`.
+Use the registry entry closest to the requested capabilities as the example.
+Check these distinctions when translating vendor documentation into fields.
 
-Example shape:
+- `max_tokens` is the maximum output length. A context window includes input.
+- Use standard input and output prices per million tokens and the provider's
+  cache fields. Report any tiers the existing calculation omits. Keep new
+  pricing logic separate unless the requested change requires it.
+- Follow the [rate-limit conventions](../../../../docs/generation.md#rate-limit-metadata)
+  for the baseline account tier and nullable quotas. Never copy a neighboring
+  model's limits without evidence.
 
-```json
-{
-  "models": {
-    "OpenAI": {
-      "model-id": {
-        "extended_thinking": true,
-        "thinking_off": "lowest_effort",
-        "always_on_adaptive_thinking": false,
-        "effort_options": ["low", "medium", "high"],
-        "max_tokens": 128000,
-        "cost": {
-          "input": 1.25,
-          "cached input": 0.125,
-          "output": 10.0
-        },
-        "rate_limits": {
-          "TPM": 2000000,
-          "RPM": 10000,
-          "RPD": null
-        }
-      }
-    }
-  }
-}
-```
-
-Keep field names and nesting consistent with nearby entries. If a provider does not publish one of these values, do not fabricate it.
 Anthropic models that always apply adaptive thinking should set
 `always_on_adaptive_thinking` to `true`; omit the field otherwise. If such a
 model turns thinking off with its own `thinking` type rather than
@@ -83,11 +56,10 @@ OpenRouter entries are keyed by OpenRouter's model ID, such as
 (`top_provider.max_completion_tokens`), structured output support, and
 reasoning hints. Only add models that list `structured_outputs`.
 
-Treat the catalog's `reasoning.supported_efforts` as a starting point, not a
-source of truth; it has listed wrong efforts before. Confirm each model with a
-live request at every effort, with thinking off, and with a temperature,
-after the developer approves the cost. Prefer the efforts the model's own host
-accepts, such as those named in its error message.
+The catalog has listed incorrect `reasoning.supported_efforts`. Cross-check
+the model host's documentation and report any unverified efforts. Use the
+same [effort sweep](../SKILL.md#live-validation-for-new-model-support) as
+other providers. Record any differences from the catalog.
 
 OpenRouter documents no request limits for paid models, so its `rate_limits`
 are all `null`.
@@ -103,13 +75,3 @@ For the matching provider file in `src/conductor_core/providers/`, verify all of
 - Structured output parsing still works for loop generation.
 
 Keep changes minimal. This workflow is not for creating a new provider module.
-
-## Reporting Expectations
-
-The final report should include:
-
-- Official sources used.
-- Metadata fields added or changed.
-- Provider-module and UI changes, if any.
-- Any gaps in published pricing, rate limits, or parameter support.
-- What was validated automatically and what still needs manual confirmation.

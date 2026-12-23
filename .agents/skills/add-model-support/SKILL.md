@@ -1,77 +1,91 @@
 ---
 name: add-model-support
-description: Ensure the LLMs mentioned from an existing Conductor Core provider are represented accurately. Trigger when asked to "add support for" a given model name or "update model metadata" (whether its reasoning controls, cost, or rate limits). Use this as task guidance, defer to global skills for behavioral rules.
+description: Add a model or update pricing, limits, or reasoning controls for an existing Conductor Core provider.
 ---
 
 # Add Model Support
 
-Use this skill when a provider already supported by Conductor Core announces a new model and you need to wire it into the package safely, or even to capture any post-release updates to ensure a model stays represented correctly.
+Check the requested ID and provider against the registry and adapter. If the
+provider is new, explain the estimated integration work and confirm scope
+before implementing it. Respect research-only requests.
 
-This workflow is for existing providers only. Do not use it to add a brand-new provider module or broad evaluation coverage.
+## Verify the model
 
-## Inputs
+Use official model, API, pricing, and quota docs. Check supplied URLs directly.
+For large multi-model requests, split independent research by provider when
+delegation is available and useful.
+Verify the exact API ID, endpoint/version, structured output support, output
+limit, prices, rate limits, temperature, and reasoning controls. Separate
+published facts from assumptions. If a required value cannot be represented
+safely, report the gap and ask for the missing decision.
 
-- Model identifier
-- Provider name (Optional)
-- Official source URLs (Optional)
+Read the [integration notes](references/repo-integration.md) for field
+semantics, provider checks, and OpenRouter-specific evidence requirements.
 
-If the user does not provide a provider or URL, search the web first and prefer official release notes, pricing pages, model docs, and API references. Delegate to subagents for context heavy research tasks using the `explorer` subagent.
+## Implement the smallest compatible change
 
-## What This Skill Produces
+Start with the nearest comparable entry under the same provider in
+`src/conductor_core/resources/model_list.json`. Preserve the schema enforced
+by `music._validate_model_info`. Inspect the adapter for loop and variation
+requests, parsing, and cost calculation. If the current path handles the
+model, leave the adapter, routing, and dependencies alone.
 
-- A researched update to the packaged `model_list.json` for the new model.
-- Any minimum compatibility changes required in `conductor_core.providers`.
-- A reported note of any minimum downstream changes required for Conductor Main controls or Eval model selection.
-- A summary of sources, assumptions, touched files, and validation results.
+When new API behavior requires SDK support, check the locked version and
+declared minimum against official SDK release notes. If needed, raise the
+minimum, run `uv lock --upgrade-package <sdk-package>`, and review the diff.
 
-## Procedure
+## Decide what to document
 
-1. Confirm scope before editing.
-   - Only proceed if the provider already exists in this repo.
-   - If the request actually requires a new provider, stop and ask for a confirmation after estimating the work required to implement.
+For a routine addition or metadata correction, put the details in the registry
+and summarize the user-visible change in a short changelog bullet. Use
+`[Unreleased]` until preparing a release. Follow the repo's AGENTS.md for PR
+versioning and install pins. Skip per-model headings, tables, and examples.
 
-2. Research the model from official sources.
-   - Prefer vendor docs over third-party summaries.
-   - Capture the public model identifier, pricing, context or max token limits, published rate limits, and any request-parameter constraints relevant to this repo.
-   - Specifically determine whether the model supports or restricts temperature, extended thinking, effort-style reasoning controls, or always-on adaptive thinking.
-   - If official data is incomplete, do not invent values. Record the gap and ask for maintainer direction if the missing field blocks a safe edit.
+Before editing guide prose, identify the instruction a caller must change or
+the existing statement that would become false. Update that passage in place.
+For example, replace a retired ID in a working example. Leave a valid example
+alone when a newer model ships.
 
-3. Update the model registry.
-   - Edit `src/conductor_core/resources/model_list.json` under the existing provider key.
-   - Preserve the current schema and nearby provider conventions.
-   - Treat `music._validate_model_info` as the schema authority: required fields and reasoning settings must pass validation; do not weaken validation to admit a new entry.
-   - Add `extended_thinking`, `always_on_adaptive_thinking`, `effort_options` when applicable, `max_tokens`, `cost`, and `rate_limits` only from supported evidence.
+## Validate and report
 
-4. Verify the provider module.
-   - Check the installed SDK against the vendor's current release notes. New
-     model parameters may require a newer SDK even when the API accepts them.
-     Use `uv lock --upgrade-package <sdk-package>` for a targeted update, and
-     raise the declared minimum in `pyproject.toml` when the new behavior is
-     required. Review the lockfile diff and follow the validation commands in
-     `docs/development.md`.
-   - Inspect the provider module and check whether the new model works with the current request construction, parameter names, parsing path, and cost calculation.
-   - Make the smallest provider-side change needed.
-   - Keep changes local to the provider unless a real compatibility constraint forces a nearby adjustment.
+Run the relevant offline checks first, then the full checks in
+`docs/development.md`.
 
-6. Validate immediately after the first substantive edit.
-   - Run `uv run --locked --all-extras pytest -q tests/test_model_metadata.py tests/test_thinking_off_metadata.py tests/test_thinking_temperature_metadata.py`, then the matching provider tests and `uv run --locked --all-extras ty check`.
-   - Prefer a focused syntax, import, or error check for the touched files.
-   - If there is no narrow executable check, use the most local validation available and report what remains manual.
-   - Do not run the long evaluation scripts for this workflow.
+```sh
+uv run --locked --all-extras pytest -q tests/test_model_metadata.py tests/test_thinking_off_metadata.py tests/test_thinking_temperature_metadata.py
+```
 
-7. Report the outcome.
-   - Summarize the official sources used.
-   - List the fields added or changed in the packaged `model_list.json`.
-   - Report downstream checks as follow-up work instead of assuming sibling repositories exist.
-   - State assumptions, missing vendor details, and validation status.
+Run matching provider tests. Check which cases already exercise the new
+entry. Extend a parameterized case for uncovered behavior, such as a new
+thinking-off request or cache charge. Avoid tests that just copy registry
+values. Offline request tests establish what Core sends. They cannot prove
+the vendor accepts it.
 
-## Project Notes
+### Live validation for new model support
 
-Use the repo-specific guide at [repo integration notes](./references/repo-integration.md) for the current file map, schema expectations, and app/provider control points.
+After offline checks pass, use the allowance in [AGENTS.md](../../../AGENTS.md#working-rules)
+only for the requested new models. Skip research, metadata-only edits, offline
+tasks and models without effort options. Check credentials without exposing
+them and verify FluidSynth, FFmpeg and the soundfont before spending. Report
+missing prerequisites instead of sending probes.
 
-## Completion Criteria
+Check that `effort_options` has no duplicates before running the script,
+which submits one generation per list entry. Run once per eligible model,
+using the exact registry keys.
 
-- The model is present under the correct provider in `src/conductor_core/resources/model_list.json`.
-- The matching provider module still uses valid request parameters for that model.
-- Available downstream clients expose only controls the model supports.
-- The final response includes sources, assumptions, touched files, and validation results.
+```sh
+uv run --locked --all-extras python scripts/generate_midi_efforts.py "<model>" --provider "<provider>" --render-audio true
+```
+
+Do not manually retry, rerun after interruption, or add separate thinking-off,
+temperature, variation or fallback requests. Provider SDKs may retry
+internally. Reuse saved MIDI for any local
+audio recovery. Embed each successful MP3 in chat with its absolute path,
+effort and estimated USD cost so the developer can listen. Sum the script's
+per-effort estimates across all requested models. Report failures and unknown
+costs by effort. Label incomplete totals as known subtotals and report the
+total as unavailable if no costs were returned.
+
+Report official sources, changed fields and files, assumptions, gaps, and
+validation results. Flag concrete downstream implications as follow-up.
+Keep work in Core unless the user asks for cross-repository changes.
