@@ -5,6 +5,7 @@ import logging
 import os
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
+from typing import Literal
 from uuid import uuid4
 
 from mido import MidiFile
@@ -323,7 +324,7 @@ class LoopGenerationEngine:
                 workspaces.extend(
                     self.store.create_generation_workspace() for _ in loops
                 )
-                self.store.save_variation_history(
+                history = self.store.save_variation_history(
                     metadata, tuple(workspace.id for workspace in workspaces)
                 )
             # Without a manifest, save nothing but return the paid-for loops.
@@ -338,6 +339,23 @@ class LoopGenerationEngine:
                     VariationFailure(index=index, loop=loop, message=message)
                     for index, loop in enumerate(loops)
                 ]
+
+            outcomes: dict[str, Literal["saved", "failed"]] = {}
+
+            def record_outcome(
+                generation_id: str, outcome: Literal["saved", "failed"]
+            ) -> None:
+                # Carry missed writes forward without changing the generation result.
+                outcomes[generation_id] = outcome
+                try:
+                    self.store._update_variation_outcomes(history.manifest, outcomes)
+                except Exception as exc:
+                    logger.warning(
+                        "Failed to record save outcomes for batch %s: %s",
+                        metadata.batch_id,
+                        exc,
+                        exc_info=True,
+                    )
 
             for index, (loop, workspace) in enumerate(
                 zip(loops, workspaces, strict=True)
@@ -381,6 +399,7 @@ class LoopGenerationEngine:
                     failures.append(
                         VariationFailure(index=index, loop=loop, message=message)
                     )
+                    record_outcome(workspace.id, "failed")
                     self._emit(
                         progress_callback,
                         "variations",
@@ -391,6 +410,7 @@ class LoopGenerationEngine:
                         status="failed",
                     )
                     continue
+                record_outcome(workspace.id, "saved")
                 items.append(
                     VariationResult(
                         index=index,

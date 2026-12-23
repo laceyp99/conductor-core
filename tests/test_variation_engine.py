@@ -1,3 +1,5 @@
+import json
+import os
 import threading
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -564,6 +566,62 @@ def test_one_unsaved_variation_returns_partial_batch_with_shared_history(
     assert [generation.id for generation in record.generations] == saved_ids
     assert record.missing_generation_ids == (record.manifest.generation_ids[1],)
     assert all(generation.cost is None for generation in record.generations)
+    first, failed, last = record.manifest.generation_ids
+    assert record.save_outcomes == {first: "saved", failed: "failed", last: "saved"}
+
+    assert engine.store.delete_generation(first)
+    history = engine.store.get_variation_history(result.metadata.batch_id)
+    assert history.record.save_outcomes == record.save_outcomes
+    assert history.record.missing_generation_ids == (first, failed)
+    assert [(d.code, d.generation_id) for d in history.diagnostics] == [
+        ("generation_missing", first),
+        ("generation_missing", failed),
+    ]
+
+
+@pytest.mark.parametrize("failed_write", [2, 3])
+def test_manifest_write_failure_preserves_results_and_recovers_on_next_write(
+    monkeypatch, tmp_path, sample_loop, caplog, failed_write
+):
+    engine = variation_engine(monkeypatch, tmp_path, sample_loop, 3)
+    monkeypatch.setattr(
+        engine.store,
+        "finalize_generation",
+        fail_calls(engine.store.finalize_generation, {2}, OSError("save failed")),
+    )
+    replace = os.replace
+    previous = []
+
+    def replace_manifest(source, destination):
+        path = Path(destination)
+        if path.parent.name == "variations" and path.match("batch_*.json"):
+            previous.append(json.loads(path.read_text(encoding="utf-8")))
+            if len(previous) == failed_write:
+                raise OSError("manifest locked")
+        return replace(source, destination)
+
+    monkeypatch.setattr(os, "replace", replace_manifest)
+    result = engine.generate_variations(request(count=3))
+
+    assert result.status == "partial"
+    assert [item.index for item in result.items] == [0, 2]
+    assert [failure.index for failure in result.failures] == [1]
+    assert any(
+        log.levelname == "WARNING" and "manifest locked" in log.getMessage()
+        for log in caplog.records
+    )
+    assert len(previous) == 3
+    record = engine.store.get_variation_history(result.metadata.batch_id).record
+    first, failed, last = record.manifest.generation_ids
+    assert record.save_outcomes == {
+        first: "saved",
+        failed: "failed",
+        last: "unknown" if failed_write == 3 else "saved",
+    }
+    assert [g.id for g in record.generations] == [first, last]
+    initial = previous[0]
+    initial.pop("save_outcomes", None)
+    assert record.manifest.model_dump(mode="json", exclude={"save_outcomes"}) == initial
 
 
 def test_no_saved_variation_returns_failed_batch_with_unsaved_loops(

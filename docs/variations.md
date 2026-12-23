@@ -152,7 +152,7 @@ count.
 ## Variation history
 
 Saved children remain ordinary generations under the configured artifact
-root. Core stores one immutable, versioned batch manifest in
+root. Core stores one versioned batch manifest in
 `<artifact_root>/variations/` (by default
 `~/.conductor/core/generations/variations/`). Each artifact root owns its own
 variation history, including when roots share a parent directory. It contains
@@ -163,13 +163,17 @@ or `Loop` data.
 exists, including an identical replay. Creation is atomic; a rejected save
 leaves the original manifest and its creation timestamp unchanged.
 
+After each save attempt, Core atomically replaces the manifest with an updated
+copy that preserves the original batch metadata. If the update fails, Core logs
+a warning and includes the outstanding outcomes in the next update. A failed
+update does not change the generation result or interrupt the batch.
+
 The artifact filesystem must support hard links. Manifests accept hard links,
 including the temporary name used during publication and links created outside
 Core. A leftover temporary name does not prevent reading a published batch.
 Temporary-file cleanup failures are logged as warnings. A published batch still
 returns successfully; if publication fails, its original error is preserved.
-Changes made through another hard link also change the manifest; immutability
-means Core does not overwrite it, rather than filesystem-enforced protection.
+After replacement, existing hard links still refer to the previous copy.
 Symbolic links, reparse points, and non-regular files remain rejected. Generation
 metadata, MIDI, audio, and message files continue to reject hard links.
 
@@ -224,6 +228,13 @@ required artifacts. Read results also report these as `generation_missing` and
 A batch can appear in history while its variations are still being saved; those
 not yet saved are reported as `generation_invalid`. An interrupted process can
 leave the same state behind.
+`record.save_outcomes` maps each generation ID to its original save result.
+`saved` means generation finalization succeeded, even if optional audio failed.
+`failed` means Core caught a save error. A missing entry resolves to `unknown`,
+including for older batches, interrupted saves, or unrecorded updates.
+For example, a `saved` generation in `missing_generation_ids` was saved and
+later disappeared. History cannot tell whether a user or retention removed it.
+
 Valid manifests remain in listings even when their generations are missing or
 invalid. Retrieving their history does not restore deleted MIDI or audio files.
 

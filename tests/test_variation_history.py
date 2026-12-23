@@ -39,6 +39,14 @@ def _write_raw_manifest(directory: Path, filename_id: str, **overrides: object) 
     return path
 
 
+def test_history_without_recorded_outcomes_reports_unknown(tmp_path):
+    store = storage.FilesystemArtifactStore(tmp_path)
+    _write_raw_manifest(tmp_path / "variations", "old")
+    record = store.get_variation_history("old").record
+    assert record is not None
+    assert record.save_outcomes == {"missing-a": "unknown", "missing-b": "unknown"}
+
+
 def test_save_manifest_is_versioned_atomic_and_contains_only_batch_index(
     tmp_path, monkeypatch
 ):
@@ -65,6 +73,7 @@ def test_save_manifest_is_versioned_atomic_and_contains_only_batch_index(
     assert "midi_path" not in payload
     assert not list(manifest_path.parent.glob(".variation-*.tmp"))
     assert [item.id for item in record.generations] == ["one", "two"]
+    assert record.save_outcomes == {"one": "unknown", "two": "unknown"}
     assert record.missing_generation_ids == ()
     assert record.invalid_generation_ids == ()
 

@@ -8,6 +8,14 @@ while its public API is still in initial development.
 
 ## [Unreleased]
 
+## [0.26.0] - 2026-12-23
+
+### Added
+
+- Variation history now reports each song's original save outcome separately
+  from whether its files are still available. Older Core versions may reject
+  manifests containing save outcomes.
+
 ## [0.25.0] - 2026-12-22
 
 ### Added
