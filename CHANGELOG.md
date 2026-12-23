@@ -35,6 +35,13 @@ while its public API is still in initial development.
   usage, cost, and links between variations. Core saves them to batch history
   before the first variation.
 
+## [0.24.2] - 2026-12-22
+
+### Changed
+
+- Updated the default variations prompt to clarify seventh chords, rolled
+  chords, and how to vary a fixed progression without adding unwanted notes.
+
 ## [0.24.1] - 2026-12-21
 
 ### Added
