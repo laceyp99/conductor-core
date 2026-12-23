@@ -26,7 +26,6 @@ from conductor_core.errors import (
 )
 from conductor_core.music import ModelConfig
 from conductor_core.provider_types import ProviderMessage
-from conductor_core.providers import _single_attempt
 from conductor_core.providers import openai as openai_api
 from conductor_core.providers._output import output_error, validate_output
 from conductor_core.providers._reasoning import _resolve_discrete_effort
@@ -59,7 +58,6 @@ def initialize_openrouter_client(
     client = openai_api.OpenAI(
         api_key=api_key,
         base_url=BASE_URL,
-        **({"max_retries": 0} if _single_attempt.get() else {}),
         **({"timeout": timeout} if timeout is not None else {}),
     )
     # The SDK reads these from OPENAI_* variables; they are not for OpenRouter.

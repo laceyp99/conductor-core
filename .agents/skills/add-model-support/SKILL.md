@@ -69,18 +69,22 @@ tasks and models without effort options. Check credentials without exposing
 them and verify FluidSynth, FFmpeg and the soundfont before spending. Report
 missing prerequisites instead of sending probes.
 
-Run once per eligible model, using the exact registry keys.
+Check that `effort_options` has no duplicates before running the script,
+which submits one generation per list entry. Run once per eligible model,
+using the exact registry keys.
 
 ```sh
 uv run --locked --all-extras python scripts/generate_midi_efforts.py "<model>" --provider "<provider>" --render-audio true
 ```
 
-Do not retry, rerun after interruption, or add separate thinking-off,
-temperature, variation or fallback requests. Reuse saved MIDI for any local
+Do not manually retry, rerun after interruption, or add separate thinking-off,
+temperature, variation or fallback requests. Provider SDKs may retry
+internally. Reuse saved MIDI for any local
 audio recovery. Embed each successful MP3 in chat with its absolute path,
-effort and estimated USD cost so the developer can listen. Report failures
-and unknown costs per effort, the total across models, and label incomplete
-totals as known subtotals. Never count missing prices as zero.
+effort and estimated USD cost so the developer can listen. Sum the script's
+per-effort estimates across all requested models. Report failures and unknown
+costs by effort. Label incomplete totals as known subtotals and report the
+total as unavailable if no costs were returned.
 
 Report official sources, changed fields and files, assumptions, gaps, and
 validation results. Flag concrete downstream implications as follow-up.

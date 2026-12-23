@@ -22,7 +22,6 @@ from generate_midi import (
 
 from conductor_core import EngineConfig, GenerationRequest, LoopGenerationEngine
 from conductor_core.music import get_model_info
-from conductor_core.providers import _single_attempt
 
 
 def main(argv=None, *, engine=None):
@@ -46,7 +45,7 @@ def main(argv=None, *, engine=None):
     model_config = get_model_info()["models"].get(args.provider, {}).get(args.model)
     if model_config is None:
         parser.error(f"Unknown packaged model for {args.provider}: {args.model}")
-    efforts = list(dict.fromkeys(model_config.get("effort_options", [])))
+    efforts = model_config.get("effort_options", [])
     if not efforts:
         parser.error(f"{args.model} has no configurable effort levels")
 
@@ -74,11 +73,7 @@ def main(argv=None, *, engine=None):
             render_audio=args.render_audio,
             soundfont_path=SOUNDFONT_PATH,
         )
-        token = _single_attempt.set(True)
-        try:
-            return engine.generate(request)
-        finally:
-            _single_attempt.reset(token)
+        return engine.generate(request)
 
     results = {}
     failed = 0
@@ -90,7 +85,6 @@ def main(argv=None, *, engine=None):
             if (exc := future.exception()) is not None:
                 failed += 1
                 print(f"{prefix} Failed: {exc}")
-                print(f"{prefix} Estimated provider cost: unavailable")
                 continue
             result = future.result()
             results[effort] = result
@@ -101,15 +95,6 @@ def main(argv=None, *, engine=None):
             print(f"{prefix} Estimated provider cost: {cost}")
             for warning in result.warnings:
                 print(f"{prefix} Warning: {warning}")
-
-    costs = [result.cost for result in results.values() if result.cost is not None]
-    missing = len(efforts) - len(costs)
-    if not costs:
-        print("Total estimated provider cost: unavailable")
-    elif missing:
-        print(f"Known subtotal: ${sum(costs):.6f} ({missing} costs unavailable)")
-    else:
-        print(f"Total estimated provider cost: ${sum(costs):.6f}")
 
     if failed:
         parser.exit(1, f"{failed} of {len(efforts)} generations failed.\n")

@@ -25,7 +25,6 @@ from conductor_core.errors import (
     error_for_status,
 )
 from conductor_core.provider_types import ProviderMessage
-from conductor_core.providers import _single_attempt
 from conductor_core.providers._output import validate_output
 from conductor_core.providers._reasoning import _resolve_discrete_effort
 from conductor_core.providers._variations import VariationCollection
@@ -95,16 +94,11 @@ def initialize_gemini_client(
         )
 
     try:
-        if timeout is None and not _single_attempt.get():
+        if timeout is None:
             return genai.Client(api_key=resolved_api_key)
-        options = types.HttpOptions()
-        if timeout is not None:
-            options.timeout = max(1, round(timeout * 1000))
-        if _single_attempt.get():
-            options.retry_options = types.HttpRetryOptions(attempts=1)
         return genai.Client(
             api_key=resolved_api_key,
-            http_options=options,
+            http_options=types.HttpOptions(timeout=max(1, round(timeout * 1000))),
         )
     except (genai_errors.APIError, httpx2.TimeoutException, httpx2.NetworkError) as exc:
         _raise_google_error(exc, "client initialization")

@@ -160,10 +160,7 @@ and can incur charges.
 - [`generate_midi.py`](https://github.com/laceyp99/conductor-core/blob/main/scripts/generate_midi.py)
   generates a single loop.
 - [`generate_midi_efforts.py`](https://github.com/laceyp99/conductor-core/blob/main/scripts/generate_midi_efforts.py)
-  runs one generation per distinct advertised effort concurrently for the same
-  prompt, with SDK retries disabled. It prints each estimated cost and the
-  total in USD. If any costs are unavailable, it reports only the known
-  subtotal or marks the total unavailable. Failed calls may still incur charges.
+  runs one generation per advertised effort concurrently for the same prompt.
 - [`generate_variations.py`](https://github.com/laceyp99/conductor-core/blob/main/scripts/generate_variations.py)
   requests 2–8 loop alternatives in a single provider call.
 

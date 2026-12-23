@@ -8,14 +8,6 @@ while its public API is still in initial development.
 
 ## [Unreleased]
 
-## [0.25.1] - 2026-12-22
-
-### Fixed
-
-- The MIDI effort script makes one attempt per distinct effort and disables
-  automatic provider retries. It reports each estimated cost and the total,
-  or a known subtotal when some prices are unavailable.
-
 ## [0.25.0] - 2026-12-22
 
 ### Added

@@ -26,7 +26,6 @@ from conductor_core.errors import (
     ProviderTimeoutError,
 )
 from conductor_core.provider_types import ProviderId, ProviderMessage
-from conductor_core.providers import _single_attempt
 from conductor_core.providers._output import output_error, validate_output
 from conductor_core.providers._reasoning import _resolve_discrete_effort
 from conductor_core.providers._variations import VariationCollection
@@ -118,11 +117,9 @@ def initialize_openai_client(
             operation="client initialization",
         )
     try:
-        return OpenAI(
-            api_key=resolved_api_key,
-            **({"timeout": timeout} if timeout is not None else {}),
-            **({"max_retries": 0} if _single_attempt.get() else {}),
-        )
+        if timeout is None:
+            return OpenAI(api_key=resolved_api_key)
+        return OpenAI(api_key=resolved_api_key, timeout=timeout)
     except (
         AuthenticationError,
         RateLimitError,
