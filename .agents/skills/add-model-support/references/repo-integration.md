@@ -57,10 +57,9 @@ OpenRouter entries are keyed by OpenRouter's model ID, such as
 reasoning hints. Only add models that list `structured_outputs`.
 
 The catalog has listed incorrect `reasoning.supported_efforts`. Cross-check
-the model host's documentation and report any unverified efforts. For live
-checks, follow the [repo approval rules](../../../../AGENTS.md#working-rules).
-Within the approved scope, test each effort, thinking off, and temperature.
-Record any differences from the catalog.
+the model host's documentation and report any unverified efforts. Use the
+same [effort sweep](../SKILL.md#live-validation-for-new-model-support) as
+other providers. Record any differences from the catalog.
 
 OpenRouter documents no request limits for paid models, so its `rate_limits`
 are all `null`.

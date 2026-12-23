@@ -59,7 +59,28 @@ Run matching provider tests. Check which cases already exercise the new
 entry. Extend a parameterized case for uncovered behavior, such as a new
 thinking-off request or cache charge. Avoid tests that just copy registry
 values. Offline request tests establish what Core sends. They cannot prove
-the vendor accepts it. Keep live calls and broad evaluations opt-in.
+the vendor accepts it.
+
+### Live validation for new model support
+
+After offline checks pass, use the allowance in [AGENTS.md](../../../AGENTS.md#working-rules)
+only for the requested new models. Skip research, metadata-only edits, offline
+tasks and models without effort options. Check credentials without exposing
+them and verify FluidSynth, FFmpeg and the soundfont before spending. Report
+missing prerequisites instead of sending probes.
+
+Run once per eligible model, using the exact registry keys.
+
+```sh
+uv run --locked --all-extras python scripts/generate_midi_efforts.py "<model>" --provider "<provider>" --render-audio true
+```
+
+Do not retry, rerun after interruption, or add separate thinking-off,
+temperature, variation or fallback requests. Reuse saved MIDI for any local
+audio recovery. Embed each successful MP3 in chat with its absolute path,
+effort and estimated USD cost so the developer can listen. Report failures
+and unknown costs per effort, the total across models, and label incomplete
+totals as known subtotals. Never count missing prices as zero.
 
 Report official sources, changed fields and files, assumptions, gaps, and
 validation results. Flag concrete downstream implications as follow-up.

@@ -59,9 +59,13 @@ checks unless the task or environment prevents it; report anything skipped.
 - Inspect existing provider and test patterns before editing.
 - Keep provider services lazy and import-safe; never require a live service at import time.
 - Prefer metadata-driven model capabilities over hard-coded model exceptions.
-- Do not make live provider calls or run broad evaluations unless explicitly requested.
-  For paid requests to any provider, get the developer's approval for the
-  estimated cost or a spending limit before making calls.
+- When implementing support for a requested model with advertised reasoning
+  efforts, run `scripts/generate_midi_efforts.py` once with audio enabled.
+  This authorizes one paid generation per distinct effort for that model only.
+  Present each playable render with its effort and estimated cost, plus the
+  total. Follow the [model workflow](.agents/skills/add-model-support/SKILL.md)
+  for limits and failures. Honor offline requests. All other live calls and
+  broad evaluations require an explicit request.
 - Treat FluidSynth and FFmpeg as optional external tools.
 - Do not commit generated MIDI, audio, histories, build output, or credentials.
 - Record user-visible changes in the changelog. For routine model additions

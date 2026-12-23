@@ -177,6 +177,92 @@ def test_paid_example_cli_passes_request_options(
         assert request.count == 3
 
 
+@pytest.mark.parametrize(
+    ("second_cost", "summary"),
+    [
+        (0.002, "Total estimated provider cost: $0.003000"),
+        (None, "Known subtotal: $0.001000"),
+    ],
+)
+def test_effort_sweep_reports_costs_once_per_level(
+    monkeypatch, capsys, engine, midi_result, second_cost, summary
+):
+    monkeypatch.syspath_prepend(str(SCRIPTS_ROOT))
+    script = load_script("generate_midi_efforts")
+    model = {"effort_options": ["low", "high", "low"]}
+    monkeypatch.setattr(
+        script, "get_model_info", lambda: {"models": {"OpenAI": {"gpt-6-sol": model}}}
+    )
+    midi_result.cost = 0.001
+    midi_result.audio_path = "low.mp3"
+    engine.generate.side_effect = [
+        midi_result,
+        SimpleNamespace(
+            midi_path="high.mid", audio_path="high.mp3", cost=second_cost, warnings=()
+        ),
+    ]
+    script.main(
+        [
+            "gpt-6-sol",
+            "--provider",
+            "OpenAI",
+            "--workers",
+            "1",
+            "--render-audio",
+            "true",
+        ],
+        engine=engine,
+    )
+    assert engine.generate.call_count == 2
+    output = capsys.readouterr().out
+    assert "[low] Estimated provider cost: $0.001000" in output
+    assert "[high] Audio: high.mp3" in output
+    assert summary in output
+
+
+@pytest.mark.parametrize("provider", ["OpenAI", "OpenRouter", "Anthropic", "Google"])
+def test_effort_sweep_disables_sdk_retries(provider, monkeypatch, engine, midi_result):
+    from conductor_core.providers import anthropic, google, openai, openrouter
+
+    monkeypatch.syspath_prepend(str(SCRIPTS_ROOT))
+    script = load_script("generate_midi_efforts")
+    factory = Mock()
+    if provider == "Google":
+        pytest.importorskip("google.genai")
+        monkeypatch.setattr(google.genai, "Client", factory)
+        initialize = google.initialize_gemini_client
+    elif provider == "Anthropic":
+        pytest.importorskip("anthropic")
+        monkeypatch.setattr(anthropic, "Anthropic", factory)
+        initialize = anthropic.initialize_anthropic_client
+    else:
+        pytest.importorskip("openai")
+        monkeypatch.setattr(openai, "OpenAI", factory)
+        initialize = (
+            openai.initialize_openai_client
+            if provider == "OpenAI"
+            else openrouter.initialize_openrouter_client
+        )
+
+    def generate(request):
+        initialize(api_key="offline")
+        return midi_result
+
+    engine.generate.side_effect = generate
+    model = next(
+        name
+        for name, info in script.get_model_info()["models"][provider].items()
+        if info.get("effort_options")
+    )
+    script.main([model, "--provider", provider], engine=engine)
+    assert factory.call_count > 0
+    for call in factory.call_args_list:
+        if provider == "Google":
+            assert call.kwargs["http_options"].retry_options.attempts == 1
+        else:
+            assert call.kwargs["max_retries"] == 0
+
+
 def test_effort_sweep_attempts_every_advertised_effort_after_failure(
     monkeypatch, capsys, engine, midi_result
 ):
@@ -217,6 +303,7 @@ def test_effort_sweep_attempts_every_advertised_effort_after_failure(
     )
     output = capsys.readouterr().out
     assert "provider failure" in output
+    assert "Total estimated provider cost: unavailable" in output
     assert midi_result.midi_path in output
 
 
