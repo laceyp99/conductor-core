@@ -22,12 +22,14 @@ import os
 import re
 import shutil
 import stat
+import time
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path, PureWindowsPath
 from threading import Lock
 from types import TracebackType
-from typing import Annotated, Literal, Optional, TextIO
+from typing import Annotated, Literal, Optional, TextIO, TypeVar
 from uuid import uuid4
 
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, PrivateAttr
@@ -39,6 +41,19 @@ logger = logging.getLogger(__name__)
 
 # Default generation retention limit; None keeps every generation.
 MAX_GENERATIONS: int | None = None
+
+_T = TypeVar("_T")
+# A delete must not land between checking the original batch and replacing it.
+_MANIFEST_WRITE_GUARD = Lock()
+
+
+def _retry_manifest_access(operation: Callable[[], _T]) -> _T:
+    # On Windows a concurrent reader can briefly block replacement and vice versa.
+    try:
+        return operation()
+    except PermissionError:
+        time.sleep(0.01)
+        return operation()
 
 
 @dataclass(frozen=True)
@@ -119,6 +134,24 @@ class FilesystemArtifactStore:
         self, metadata: object, generation_ids: list[str] | tuple[str, ...]
     ) -> "VariationHistoryRecord":
         return _save_variation_history(self.artifact_root, metadata, generation_ids)
+
+    def _update_variation_outcomes(
+        self,
+        original: "VariationHistoryManifest",
+        outcomes: dict[str, Literal["saved", "failed"]],
+    ) -> None:
+        """Update only the batch published by this generation run."""
+
+        def update() -> None:
+            # Recheck ownership on retry in case history was deleted in the meantime.
+            current = _load_variation_manifest(self.artifact_root, original.batch_id)
+            if current.model_copy(update={"save_outcomes": {}}) != original:
+                raise ValueError("variation batch changed during generation")
+            updated = original.model_copy(update={"save_outcomes": outcomes})
+            _write_variation_manifest(self.artifact_root, updated, replace=True)
+
+        with _MANIFEST_WRITE_GUARD:
+            _retry_manifest_access(update)
 
     def list_variation_history(self) -> "VariationHistoryListResult":
         """Return all valid batches and diagnostics without changing history."""
@@ -212,6 +245,7 @@ class VariationHistoryManifest(_VariationHistoryContract):
     usage: VariationHistoryUsage | None = None
     cost: Annotated[float, Field(strict=True, ge=0, allow_inf_nan=False)] | None = None
     generation_ids: tuple[NonblankString, ...]
+    save_outcomes: dict[str, Literal["saved", "failed"]] = Field(default_factory=dict)
 
 
 class VariationHistoryRecord(_VariationHistoryContract):
@@ -221,6 +255,14 @@ class VariationHistoryRecord(_VariationHistoryContract):
     generations: tuple[GenerationMetadata, ...]
     missing_generation_ids: tuple[str, ...]
     invalid_generation_ids: tuple[str, ...] = ()
+
+    @property
+    def save_outcomes(self) -> dict[str, Literal["saved", "failed", "unknown"]]:
+        """Original save results, independent of current file availability."""
+        return {
+            generation_id: self.manifest.save_outcomes.get(generation_id, "unknown")
+            for generation_id in self.manifest.generation_ids
+        }
 
 
 VariationHistoryDiagnosticCode = Literal[
@@ -598,16 +640,25 @@ def _save_variation_history(
     if len(ordered_ids) != manifest.requested_count:
         raise ValueError("generation ID count must match requested variation count")
 
-    variations_dir = _get_variations_dir(artifact_root)
-    variations_dir.mkdir(parents=True, exist_ok=True)
+    _get_variations_dir(artifact_root).mkdir(parents=True, exist_ok=True)
+    _write_variation_manifest(artifact_root, manifest, replace=False)
+    return _resolve_variation_manifest(artifact_root, manifest)
+
+
+def _write_variation_manifest(
+    artifact_root: str | Path, manifest: VariationHistoryManifest, *, replace: bool
+) -> None:
     manifest_path = _get_variation_manifest_path(artifact_root, manifest.batch_id)
-    manifest_file = _open_temporary_file(variations_dir, ".variation-")
+    manifest_file = _open_temporary_file(manifest_path.parent, ".variation-")
     temporary_path = manifest_file.name
     try:
         with manifest_file:
             manifest_file.write(manifest.model_dump_json(indent=2))
-        # Publish the complete file without replacing a concurrently created batch.
-        os.link(temporary_path, manifest_path)
+        if replace:
+            os.replace(temporary_path, manifest_path)
+        else:
+            # Initial publication must never overwrite a concurrent batch.
+            os.link(temporary_path, manifest_path)
     finally:
         try:
             os.unlink(temporary_path)
@@ -619,7 +670,6 @@ def _save_variation_history(
                 temporary_path,
                 exc,
             )
-    return _resolve_variation_manifest(artifact_root, manifest)
 
 
 def _load_variation_manifest(
@@ -647,7 +697,9 @@ def _get_variation_history(
 ) -> VariationHistoryLookupResult:
     _validate_batch_id(batch_id)
     try:
-        manifest = _load_variation_manifest(artifact_root, batch_id)
+        manifest = _retry_manifest_access(
+            lambda: _load_variation_manifest(artifact_root, batch_id)
+        )
     except FileNotFoundError:
         return VariationHistoryLookupResult(
             diagnostics=(
@@ -703,7 +755,9 @@ def _read_variation_manifest_for_listing(
     VariationHistoryManifest | None, int | None, VariationHistoryDiagnostic | None
 ]:
     try:
-        manifest = _load_variation_manifest(artifact_root, batch_id)
+        manifest = _retry_manifest_access(
+            lambda: _load_variation_manifest(artifact_root, batch_id)
+        )
         if manifest.created_at.utcoffset() is None:
             path = _get_variation_manifest_path(artifact_root, batch_id)
             order = (
@@ -790,7 +844,8 @@ def _list_variation_history(
 def _delete_variation_history(artifact_root: str | Path, batch_id: str) -> bool:
     path = _get_variation_manifest_path(artifact_root, batch_id)
     try:
-        path.unlink()
+        with _MANIFEST_WRITE_GUARD:
+            _retry_manifest_access(path.unlink)
     except FileNotFoundError:
         return False
     except OSError as exc:

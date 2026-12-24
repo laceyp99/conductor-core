@@ -3,7 +3,7 @@ import os
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from threading import Barrier
+from threading import Barrier, Event
 
 import pytest
 from history_generations import finalize_generation
@@ -39,6 +39,69 @@ def _write_raw_manifest(directory: Path, filename_id: str, **overrides: object) 
     return path
 
 
+@pytest.mark.parametrize("listing", [True, False])
+def test_history_survives_brief_manifest_lock(tmp_path, monkeypatch, listing):
+    store = storage.FilesystemArtifactStore(tmp_path)
+    _write_raw_manifest(tmp_path / "variations", "busy")
+    locked = True
+
+    def open_manifest(*args, **kwargs):
+        nonlocal locked
+        if locked:
+            locked = False
+            raise PermissionError("replacement in progress")
+        return open(*args, **kwargs)
+
+    monkeypatch.setattr(storage, "open", open_manifest, raising=False)
+    if listing:
+        (record,) = store.list_variation_history().records
+    else:
+        record = store.get_variation_history("busy").record
+    assert record is not None
+    assert record.manifest.batch_id == "busy"
+
+
+def test_concurrent_delete_cannot_be_undone_by_outcome_update(tmp_path, monkeypatch):
+    writer = storage.FilesystemArtifactStore(tmp_path)
+    reader = storage.FilesystemArtifactStore(tmp_path)
+    manifest = writer.save_variation_history(_metadata(), ["one", "two"]).manifest
+    replacing = Event()
+    deleting = Event()
+    deleted = Event()
+    replace = os.replace
+
+    def pause_before_replace(source, destination):
+        replacing.set()
+        assert deleting.wait(timeout=5)
+        # Give an unguarded delete time to finish before publishing the update.
+        deleted.wait(timeout=0.1)
+        replace(source, destination)
+
+    monkeypatch.setattr(os, "replace", pause_before_replace)
+    with ThreadPoolExecutor(max_workers=1) as executor:
+        update = executor.submit(
+            writer._update_variation_outcomes, manifest, {"one": "saved"}
+        )
+        assert replacing.wait(timeout=5)
+        deleting.set()
+        assert reader.delete_variation_history(manifest.batch_id)
+        deleted.set()
+        update.result()
+
+    assert (
+        reader.get_variation_history(manifest.batch_id).diagnostics[0].code
+        == "manifest_missing"
+    )
+
+
+def test_history_without_recorded_outcomes_reports_unknown(tmp_path):
+    store = storage.FilesystemArtifactStore(tmp_path)
+    _write_raw_manifest(tmp_path / "variations", "old")
+    record = store.get_variation_history("old").record
+    assert record is not None
+    assert record.save_outcomes == {"missing-a": "unknown", "missing-b": "unknown"}
+
+
 def test_save_manifest_is_versioned_atomic_and_contains_only_batch_index(
     tmp_path, monkeypatch
 ):
@@ -65,6 +128,7 @@ def test_save_manifest_is_versioned_atomic_and_contains_only_batch_index(
     assert "midi_path" not in payload
     assert not list(manifest_path.parent.glob(".variation-*.tmp"))
     assert [item.id for item in record.generations] == ["one", "two"]
+    assert record.save_outcomes == {"one": "unknown", "two": "unknown"}
     assert record.missing_generation_ids == ()
     assert record.invalid_generation_ids == ()
 
