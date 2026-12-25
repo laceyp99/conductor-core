@@ -529,7 +529,8 @@ def test_claude_output_tool_uses_a_supported_strict_schema(
     # The API rejects strict schemas with numeric ranges or open objects.
     schemas = [tool["input_schema"], *tool["input_schema"]["$defs"].values()]
     for schema in schemas:
-        if schema["type"] == "object":
+        # Newer SDKs omit "type" from enum-only definitions.
+        if schema.get("type") == "object":
             assert schema["additionalProperties"] is False
             assert set(schema["required"]) == set(schema["properties"])
         for field in [schema, *schema.get("properties", {}).values()]:
@@ -613,34 +614,6 @@ def test_claude_sonnet_5_5_thinking_off_uses_between_tools(monkeypatch):
         "disable_parallel_tool_use": True,
     }
     assert "extra_body" not in request
-
-
-@pytest.mark.parametrize("generation", ["loop", "variations"])
-@pytest.mark.parametrize(
-    ("model", "expected_temperature"),
-    [
-        ("claude-opus-5", None),
-        ("claude-sonnet-5", None),
-        ("claude-opus-4-8", None),
-        ("claude-opus-4-7", None),
-        ("claude-opus-4-6", 0.4),
-        ("claude-sonnet-4-6", 0.4),
-    ],
-)
-def test_claude_thinking_off_sends_temperature_only_when_supported(
-    monkeypatch, model, expected_temperature, generation
-):
-    request = capture_thinking_request(
-        "Anthropic",
-        model,
-        generation,
-        monkeypatch,
-        temp=0.4,
-        use_thinking=False,
-        effort="max",
-    )
-    assert "temperature" not in request
-    assert request.get("extra_body", {}).get("temperature") == expected_temperature
 
 
 _ANTHROPIC_THINKING_OPTIONAL_MODELS = [
