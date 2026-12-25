@@ -100,11 +100,8 @@ def test_scale_returns_expected_note_family_for_c_major():
         ("F", "minor", "F G Ab Bb C Db Eb"),
         ("F#", "Major", "F# G# A# B C# D# E#"),
         ("Gb", "major", "Gb Ab Bb Cb Db Eb F"),
-        ("A", "harmonic minor", "A B C D E F G#"),
-        ("C", "melodic minor", "C D Eb F G A B"),
         # One letter per degree would need double sharps or flats here.
         ("D#", "major", "D# F G G# A# C D"),
-        ("G#", "harmonic minor", "G# A# B C# D# E G"),
         # Unusual roots are respelled before falling back.
         ("Fb", "major", "E F# G# A B C# D#"),
         ("Ebb", "major", "D E F# G A B C#"),
@@ -130,18 +127,6 @@ def test_spell_scale_uses_readable_single_accidentals(root, mode, expected):
             "i = Bb minor, ii = C dim, III = Db major, iv = Eb minor, "
             "v = F minor, VI = Gb major, VII = Ab major",
         ),
-        (
-            "A",
-            "harmonic minor",
-            "i = A minor, ii = B dim, III = C aug, iv = D minor, "
-            "V = E major, VI = F major, vii = G# dim",
-        ),
-        (
-            "A",
-            "melodic minor",
-            "i = A minor, ii = B minor, III = C aug, IV = D major, "
-            "V = E major, vi = F# dim, vii = G# dim",
-        ),
         # Roots reuse spell_scale's single-accidental fallback.
         (
             "D#",
@@ -166,7 +151,7 @@ def test_spell_scale_never_needs_double_accidentals_for_accepted_keys():
             assert not any("##" in n or "bb" in n for n in notes), (root, mode)
 
 
-@pytest.mark.parametrize("mode", ["Major", "MAJOR", "Harmonic Minor"])
+@pytest.mark.parametrize("mode", ["Major", "MAJOR", "Minor"])
 def test_scale_accepts_modes_case_insensitively_like_generation_request(mode):
     assert utils.scale("C", mode) == utils.scale("C", mode.lower())
 

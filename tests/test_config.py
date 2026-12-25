@@ -91,7 +91,7 @@ def test_generation_request_rejects_unknown_keys(key):
         make_request(key=key)
 
 
-@pytest.mark.parametrize("scale", ["major", "MINOR", "Harmonic Minor", "melodic minor"])
+@pytest.mark.parametrize("scale", ["major", "MINOR"])
 def test_generation_request_accepts_known_scales_case_insensitively(scale):
     assert make_request(scale=scale).scale == scale
 

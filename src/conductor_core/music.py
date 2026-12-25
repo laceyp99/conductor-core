@@ -141,8 +141,6 @@ base_midi_numbers = {
 SCALE_INTERVALS = {
     "major": [0, 2, 4, 5, 7, 9, 11],
     "minor": [0, 2, 3, 5, 7, 8, 10],
-    "harmonic minor": [0, 2, 3, 5, 7, 8, 11],
-    "melodic minor": [0, 2, 3, 5, 7, 9, 11],
 }
 
 # Canonical duration definitions: name -> beats, sixteenths, display string, and aliases
@@ -460,8 +458,8 @@ def scale(scale_letter: str, scale_mode: str) -> list[str]:
 
     Args:
         scale_letter (str): The letter of the scale.
-        scale_mode (str): A ``SCALE_INTERVALS`` mode such as "major" or
-            "harmonic minor", matched case-insensitively like ``GenerationRequest``.
+        scale_mode (str): A ``SCALE_INTERVALS`` mode, "major" or "minor",
+            matched case-insensitively like ``GenerationRequest``.
 
     Returns:
         list[str]: A list of note names in the scale.
@@ -537,7 +535,6 @@ _TRIAD_QUALITIES = {
     (4, 7): ChordQuality.MAJOR,
     (3, 7): ChordQuality.MINOR,
     (3, 6): ChordQuality.DIMINISHED,
-    (4, 8): ChordQuality.AUGMENTED,
 }
 
 
@@ -545,8 +542,8 @@ def spell_triads(root: str, scale_mode: str) -> list[str]:
     """Return each scale degree's triad as ``"<numeral> = <root> <quality>"``.
 
     Triads stack scale thirds (D major: I = D major, ii = E minor, ...).
-    Numerals are uppercase for major and augmented triads and lowercase for
-    minor and diminished ones. Root names come from ``spell_scale``.
+    Numerals are uppercase for major triads and lowercase for minor and
+    diminished ones. Root names come from ``spell_scale``.
 
     Args:
         root (str): A note name accepted by ``GenerationRequest.key``.
