@@ -10,6 +10,7 @@ from the repository root. Importing this module does not make a provider call.
 """
 
 import argparse
+import json
 
 from conductor_core import (
     EngineConfig,
@@ -88,8 +89,8 @@ def main(
         "Estimated provider cost: "
         f"{result.metadata.cost if result.metadata.cost is not None else 'unavailable'}"
     )
-    if result.diagnostic is not None:
-        print(f"Diagnostic: {result.diagnostic.code}: {result.diagnostic.message}")
+    for diagnostic in result.diagnostics:
+        print(f"Diagnostic: {diagnostic.code}: {diagnostic.message}")
 
     for item in result.items:
         print(f"\nVariation {item.index + 1}")
@@ -102,9 +103,12 @@ def main(
                 print(f"- {warning}")
 
     for failure in result.failures:
-        print(f"\nVariation {failure.index + 1} was not saved: {failure.message}")
+        print(
+            f"\nVariation {failure.index + 1} was not saved ({failure.code}): {failure.message}"
+        )
         # Storage may be failing, so print the only copy instead of writing a file.
-        print(failure.loop.model_dump_json())
+        # ASCII JSON prints on any console encoding.
+        print(json.dumps(failure.loop.model_dump(mode="json")))
 
     return result
 

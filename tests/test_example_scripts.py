@@ -77,7 +77,7 @@ def batch_result():
     return SimpleNamespace(
         status="complete",
         metadata=SimpleNamespace(batch_id="batch-id", cost=None),
-        diagnostic=None,
+        diagnostics=(),
         items=(),
         failures=(),
     )
@@ -145,18 +145,22 @@ def test_generate_variations_reports_batch_and_progress(engine, batch_result, ca
 
 
 def test_generate_variations_prints_recoverable_unsaved_loop(
-    engine, batch_result, capsys, sample_loop
+    engine, batch_result, capsys, unsaved_result
 ):
     script = load_script("generate_variations")
+    loop = unsaved_result.loop
     batch_result.failures = (
-        VariationFailure(index=1, loop=sample_loop, message="OSError: disk full"),
+        VariationFailure(
+            index=1, code="save_failed", loop=loop, message="OSError: disk full"
+        ),
     )
     engine.generate_variations.return_value = batch_result
 
     script.main(engine=engine)
 
-    last_line = capsys.readouterr().out.splitlines()[-1]
-    assert Loop.model_validate_json(last_line) == sample_loop
+    output = capsys.readouterr().out
+    assert output.isascii()
+    assert Loop.model_validate_json(output.splitlines()[-1]) == loop
 
 
 @pytest.mark.parametrize("name", ["generate_midi", "generate_variations"])

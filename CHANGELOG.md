@@ -8,6 +8,28 @@ while its public API is still in initial development.
 
 ## [Unreleased]
 
+## [0.28.0] - 2026-12-25
+
+### Added
+
+- `VariationFailure.code` separates `midi_failed` (converting the loop) from
+  `save_failed` (writing its files), matching `GenerationFailure`.
+
+### Changed
+
+- When a provider returns fewer variations than requested, Core saves all of them
+  and returns a `partial` batch. When it returns more, Core saves the first
+  `requested_count` and returns a `complete` batch. Both have a `wrong_count`
+  diagnostic. Core previously discarded every loop. Compare `received_count` with
+  `requested_count` if you need an exact count from the provider.
+- `VariationBatchResult.diagnostics` replaces `diagnostic`. It is a tuple with one
+  entry per kind of problem: `wrong_count`, `midi_failed`, or `save_failed`. A
+  `complete` batch can now have a diagnostic, so check `status` for failure.
+  Code that reads the old name with `getattr(result, "diagnostic", None)` will
+  silently get `None`.
+- `VariationFailure` requires `code`, and `VariationDiagnostic.code` accepts only
+  the three codes above.
+
 ## [0.27.0] - 2026-12-25
 
 ### Added

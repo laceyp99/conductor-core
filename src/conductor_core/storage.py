@@ -637,8 +637,11 @@ def _save_variation_history(
     }
     manifest_values.update(created_at=datetime.now(UTC), generation_ids=ordered_ids)
     manifest = VariationHistoryManifest.model_validate(manifest_values)
-    if len(ordered_ids) != manifest.requested_count:
-        raise ValueError("generation ID count must match requested variation count")
+    kept_count = manifest.requested_count
+    if manifest.received_count is not None:
+        kept_count = min(kept_count, manifest.received_count)
+    if not ordered_ids or len(ordered_ids) != kept_count:
+        raise ValueError("generation ID count must match the variations being saved")
 
     _get_variations_dir(artifact_root).mkdir(parents=True, exist_ok=True)
     _write_variation_manifest(artifact_root, manifest, replace=False)
