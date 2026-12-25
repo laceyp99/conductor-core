@@ -13,6 +13,7 @@ from mido import MidiFile
 from conductor_core import music, playback, routing
 from conductor_core.config import (
     EngineConfig,
+    GenerationFailure,
     GenerationRequest,
     GenerationResult,
     ProgressEvent,
@@ -103,11 +104,13 @@ class LoopGenerationEngine:
         self,
         request: GenerationRequest,
         progress_callback: ProgressCallback | None = None,
-    ) -> GenerationResult:
-        """Generate a loop and persist MIDI/messages/metadata artifacts."""
-        workspace = None
-        finalized = False
-        warnings = []
+    ) -> GenerationResult | GenerationFailure:
+        """Generate a loop and persist MIDI/messages/metadata artifacts.
+
+        Provider errors are raised. Once the provider has returned a valid loop,
+        a failure to convert or save it is returned as a ``GenerationFailure``
+        with the loop, messages, and cost.
+        """
         prompt = _user_prompt(request)
         system_prompt = (
             request.prompt_override
@@ -115,30 +118,43 @@ class LoopGenerationEngine:
             or music.get_loop_prompt()
         )
 
-        try:
-            self._emit(progress_callback, "provider_call", "Generating MIDI...")
-            provider_result = routing.generate_midi(
-                provider=request.provider,
-                model_choice=request.model,
-                prompt=prompt,
-                temp=request.temperature,
-                use_thinking=request.use_thinking,
-                effort=request.effort,
-                ollama_num_ctx=request.ollama_num_ctx,
-                provider_credentials=self.config.provider_credentials,
-                request_timeout=self.config.request_timeout,
-                system_prompt=system_prompt,
+        self._emit(progress_callback, "provider_call", "Generating MIDI...")
+        provider_result = routing.generate_midi(
+            provider=request.provider,
+            model_choice=request.model,
+            prompt=prompt,
+            temp=request.temperature,
+            use_thinking=request.use_thinking,
+            effort=request.effort,
+            ollama_num_ctx=request.ollama_num_ctx,
+            provider_credentials=self.config.provider_credentials,
+            request_timeout=self.config.request_timeout,
+            system_prompt=system_prompt,
+        )
+
+        def failure(
+            code: Literal["midi_failed", "save_failed"], error: Exception
+        ) -> GenerationFailure:
+            return GenerationFailure(
+                code=code,
+                error=error,
+                loop=provider_result.loop,
+                messages=provider_result.messages,
+                cost=provider_result.cost,
             )
 
-            self._emit(progress_callback, "midi", "Processing MIDI...")
+        self._emit(progress_callback, "midi", "Processing MIDI...")
+        midi = MidiFile()
+        try:
+            warnings = loop_to_midi(midi, provider_result.loop)
+        except Exception as exc:
+            logger.exception("Failed to convert the generated loop to MIDI")
+            return failure("midi_failed", exc)
+
+        workspace = None
+        finalized = False
+        try:
             workspace = self.store.create_generation_workspace()
-            midi = MidiFile()
-            warnings.extend(
-                loop_to_midi(
-                    midi,
-                    provider_result.loop,
-                )
-            )
             midi.save(workspace.midi_path)
 
             with open(workspace.messages_path, "w", encoding="utf-8") as messages_file:
@@ -157,25 +173,29 @@ class LoopGenerationEngine:
                 cost=provider_result.cost,
             )
             finalized = True
-            if request.render_audio:
-                self._emit(progress_callback, "audio", "Rendering Audio...")
-                metadata, audio_warnings = self._render_optional_audio(
-                    metadata, request.soundfont_path
-                )
-                warnings.extend(audio_warnings)
-            return GenerationResult(
-                generation_id=metadata.id,
-                loop=provider_result.loop,
-                midi_path=metadata.midi_path,
-                audio_path=metadata.audio_path,
-                messages=provider_result.messages,
-                cost=provider_result.cost,
-                metadata=metadata,
-                warnings=warnings,
-            )
+        except Exception as exc:
+            logger.exception("Failed to save the generated loop")
+            return failure("save_failed", exc)
         finally:
             if workspace is not None and not finalized:
-                self.store.cleanup_generation_workspace(workspace)
+                self._discard_workspace(workspace)
+
+        if request.render_audio:
+            self._emit(progress_callback, "audio", "Rendering Audio...")
+            metadata, audio_warnings = self._render_optional_audio(
+                metadata, request.soundfont_path
+            )
+            warnings.extend(audio_warnings)
+        return GenerationResult(
+            generation_id=metadata.id,
+            loop=provider_result.loop,
+            midi_path=metadata.midi_path,
+            audio_path=metadata.audio_path,
+            messages=provider_result.messages,
+            cost=provider_result.cost,
+            metadata=metadata,
+            warnings=warnings,
+        )
 
     def generate_variations(
         self,
@@ -435,7 +455,7 @@ class LoopGenerationEngine:
                     self._discard_workspace(workspace)
 
     def _discard_workspace(self, workspace: GenerationWorkspace) -> None:
-        """Remove an unsaved workspace without hiding the batch outcome."""
+        """Remove an unsaved workspace without hiding the generation outcome."""
         try:
             self.store.cleanup_generation_workspace(workspace)
         except (OSError, ValueError) as exc:

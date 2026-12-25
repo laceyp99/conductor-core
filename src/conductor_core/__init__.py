@@ -4,6 +4,7 @@ import logging
 
 from conductor_core.config import (
     EngineConfig,
+    GenerationFailure,
     GenerationRequest,
     GenerationResult,
     ProgressEvent,
@@ -66,6 +67,7 @@ __all__ = [
     "AudioRenderingError",
     "AudioUpdateInProgressError",
     "EngineConfig",
+    "GenerationFailure",
     "GenerationMetadata",
     "GenerationRequest",
     "GenerationResult",

@@ -6,6 +6,7 @@ from typing import assert_type
 
 from conductor_core import (
     EngineConfig,
+    GenerationFailure,
     GenerationRequest,
     GenerationResult,
     LoopGenerationEngine,
@@ -43,6 +44,12 @@ def consume(root: Path) -> None:
     )
     assert_type(request.provider, ProviderId)
     result = engine.generate(request, progress_callback=callback)
+    assert_type(result, GenerationResult | GenerationFailure)
+    if result.status == "failed":
+        assert_type(result, GenerationFailure)
+        assert_type(result.loop, Loop)
+        assert_type(result.error, Exception)
+        return
     assert_type(result, GenerationResult)
     assert_type(result.loop, Loop)
     assert_type(result.messages[0]["content"], str)

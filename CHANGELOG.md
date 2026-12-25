@@ -8,6 +8,22 @@ while its public API is still in initial development.
 
 ## [Unreleased]
 
+## [0.27.0] - 2026-12-25
+
+### Added
+
+- `GenerationFailure` keeps the validated loop, provider messages, cost, and
+  original error when a single loop cannot be saved. Its `code` separates
+  `midi_failed` (converting the loop) from `save_failed` (writing its files).
+
+### Changed
+
+- `generate()` returns a `GenerationFailure` when it cannot convert or save a
+  loop after the provider responds. It previously raised the error and lost the
+  paid response. Check `result.status` before using `midi_path`,
+  `generation_id`, or `metadata`. Provider errors are still raised.
+- `GenerationResult` has a `status`, which is always `complete`.
+
 ## [0.26.0] - 2026-12-23
 
 ### Added

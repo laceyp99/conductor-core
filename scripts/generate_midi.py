@@ -11,6 +11,7 @@ to low. Importing this module does not make a provider call.
 """
 
 import argparse
+import json
 
 from conductor_core import EngineConfig, GenerationRequest, LoopGenerationEngine
 
@@ -60,6 +61,16 @@ def add_render_audio_argument(parser, *, default=RENDER_AUDIO):
     )
 
 
+def format_cost(cost):
+    """Format a provider cost for display."""
+    return f"${cost:.6f}" if cost is not None else "unavailable"
+
+
+def format_loop(loop):
+    """Format a loop as ASCII JSON, which prints on any console encoding."""
+    return json.dumps(loop.model_dump(mode="json"))
+
+
 def main(
     engine=None,
     *,
@@ -87,15 +98,18 @@ def main(
         soundfont_path=SOUNDFONT_PATH,
     )
     result = engine.generate(request, progress_callback=report_progress)
+    if result.status == "failed":
+        print(f"\nEstimated provider cost: {format_cost(result.cost)}")
+        # Storage may be failing, so print the only copy instead of writing a file.
+        print(format_loop(result.loop))
+        raise SystemExit(f"Generation not saved ({result.code}): {result.error}")
 
     print("\nGeneration complete")
     print(f"Effort: {effort}")
     print(f"ID: {result.generation_id}")
     print(f"MIDI: {result.midi_path}")
     print(f"Audio: {result.audio_path or 'not rendered'}")
-    print(
-        f"Estimated provider cost: {result.cost if result.cost is not None else 'unavailable'}"
-    )
+    print(f"Estimated provider cost: {format_cost(result.cost)}")
     if result.warnings:
         print("Warnings:")
         for warning in result.warnings:

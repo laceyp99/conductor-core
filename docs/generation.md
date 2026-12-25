@@ -14,6 +14,8 @@ flowchart LR
     validation --> midi[MIDI conversion]
     midi --> storage[Artifact storage]
     storage --> result[GenerationResult]
+    midi -. failure .-> unsaved[GenerationFailure]
+    storage -. failure .-> unsaved
     storage -. render_audio .-> audio[Optional MP3 rendering]
     audio --> result
     audio -. failure .-> warning[Non-fatal warning]
@@ -334,11 +336,35 @@ validation, such as an unknown note name; the validation error is the
 `__cause__`. Models can return different output on another attempt, so a
 retry is reasonable. Core does not retry for you.
 
-Provider and response errors are raised to the caller. For single loops, MIDI
-conversion and storage errors are raised too, and Core removes the unfinished
-generation workspace. Variation batches return those errors in `result.failures`;
-check `result.status` as described in
+Provider and response errors are raised to the caller. Once a provider has
+returned a valid loop, Core returns MIDI conversion and storage errors instead,
+so the paid response is not lost. For variation batches, see
 [Saving and partial batches](variations.md#saving-and-partial-batches).
+
+### When a loop cannot be saved
+
+`generate()` returns a `GenerationResult` with `status="complete"`, or a
+`GenerationFailure` with `status="failed"`. Check `status` before using the
+saved files:
+
+```python
+result = engine.generate(request)
+if result.status == "failed":
+    print(f"Not saved ({result.code}): {result.error}")
+    print(result.loop.model_dump_json())
+else:
+    print(result.midi_path)
+```
+
+| `code` | Meaning |
+| --- | --- |
+| `midi_failed` | The loop could not be converted to MIDI. Saving it again will not help. |
+| `save_failed` | The generation folder or its files could not be written. The loop can still be exported once storage works. |
+
+A failure also carries `messages`, `cost`, and the original exception in
+`error`. Core removes the unfinished files, so nothing appears in history. The
+failure exists only in memory; keep the loop yourself if you need it.
+
 Callers should catch exceptions at their application boundary and decide how to
 display, retry, or log them.
 

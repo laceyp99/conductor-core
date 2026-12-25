@@ -18,6 +18,8 @@ from generate_midi import (
     SOUNDFONT_PATH,
     TEMPERATURE,
     add_render_audio_argument,
+    format_cost,
+    format_loop,
 )
 
 from conductor_core import EngineConfig, GenerationRequest, LoopGenerationEngine
@@ -87,11 +89,18 @@ def main(argv=None, *, engine=None):
                 print(f"{prefix} Failed: {exc}")
                 continue
             result = future.result()
+            cost = format_cost(result.cost)
+            if result.status == "failed":
+                failed += 1
+                print(f"{prefix} Not saved ({result.code}): {result.error}")
+                print(f"{prefix} Estimated provider cost: {cost}")
+                # Storage may be failing, so print the only copy of the loop.
+                print(f"{prefix} Loop: {format_loop(result.loop)}")
+                continue
             results[effort] = result
             print(f"{prefix} MIDI: {result.midi_path}")
             if result.audio_path is not None:
                 print(f"{prefix} Audio: {result.audio_path}")
-            cost = f"${result.cost:.6f}" if result.cost is not None else "unavailable"
             print(f"{prefix} Estimated provider cost: {cost}")
             for warning in result.warnings:
                 print(f"{prefix} Warning: {warning}")

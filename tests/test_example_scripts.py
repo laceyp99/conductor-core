@@ -9,7 +9,12 @@ from unittest.mock import Mock, create_autospec
 
 import pytest
 
-from conductor_core import LoopGenerationEngine, ProgressEvent, VariationFailure
+from conductor_core import (
+    GenerationFailure,
+    LoopGenerationEngine,
+    ProgressEvent,
+    VariationFailure,
+)
 from conductor_core.models import Loop
 
 SCRIPTS_ROOT = Path(__file__).parents[1] / "scripts"
@@ -46,11 +51,24 @@ def test_importing_generation_example_never_starts_generation(name, monkeypatch)
 @pytest.fixture
 def midi_result():
     return SimpleNamespace(
+        status="complete",
         generation_id="example-id",
         midi_path="loop.mid",
         audio_path=None,
         cost=None,
         warnings=(),
+    )
+
+
+@pytest.fixture
+def unsaved_result(loop_factory, note_factory):
+    loop = loop_factory(bars=[[note_factory(pitch="F♯")], [], [], []])
+    return GenerationFailure(
+        code="save_failed",
+        error=OSError("disk full"),
+        loop=loop,
+        messages=[],
+        cost=0.25,
     )
 
 
@@ -86,6 +104,20 @@ def test_generate_midi_reports_progress_and_returns_result(engine, midi_result, 
 
     call.kwargs["progress_callback"](ProgressEvent("provider_call", "Request started"))
     assert "Request started" in capsys.readouterr().out
+
+
+def test_generate_midi_prints_recoverable_unsaved_loop(engine, unsaved_result, capsys):
+    script = load_script("generate_midi")
+    engine.generate.return_value = unsaved_result
+
+    with pytest.raises(SystemExit, match="disk full"):
+        script.main(engine=engine)
+
+    output = capsys.readouterr().out
+    assert "$0.250000" in output
+    # Piped Windows output may not be able to encode a Unicode accidental.
+    assert output.isascii()
+    assert Loop.model_validate_json(output.splitlines()[-1]) == unsaved_result.loop
 
 
 def test_generate_variations_reports_batch_and_progress(engine, batch_result, capsys):
@@ -178,7 +210,7 @@ def test_paid_example_cli_passes_request_options(
 
 
 def test_effort_sweep_attempts_every_advertised_effort_after_failure(
-    monkeypatch, capsys, engine, midi_result
+    monkeypatch, capsys, engine, midi_result, unsaved_result
 ):
     monkeypatch.syspath_prepend(str(SCRIPTS_ROOT))
     script = load_script("generate_midi_efforts")
@@ -187,7 +219,7 @@ def test_effort_sweep_attempts_every_advertised_effort_after_failure(
     monkeypatch.setattr(script, "get_model_info", lambda: metadata)
     engine.generate.side_effect = [
         RuntimeError("provider failure"),
-        midi_result,
+        unsaved_result,
         midi_result,
     ]
 
@@ -215,8 +247,13 @@ def test_effort_sweep_attempts_every_advertised_effort_after_failure(
         and request.render_audio
         for request in requests
     )
-    output = capsys.readouterr().out
+    output, error_output = capsys.readouterr()
+    assert "2 of 3 generations failed" in error_output
     assert "provider failure" in output
+    assert "disk full" in output
+    assert output.isascii()
+    [loop_line] = [line for line in output.splitlines() if "Loop: " in line]
+    assert Loop.model_validate_json(loop_line.split("Loop: ")[1]) == unsaved_result.loop
     assert midi_result.midi_path in output
 
 

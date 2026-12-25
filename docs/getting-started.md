@@ -10,13 +10,13 @@ FluidSynth and FFmpeg installed separately.
 === "uv"
 
     ```powershell
-    uv add "conductor-core[providers] @ git+https://github.com/laceyp99/conductor-core.git@v0.26.0"
+    uv add "conductor-core[providers] @ git+https://github.com/laceyp99/conductor-core.git@v0.27.0"
     ```
 
 === "pip"
 
     ```powershell
-    python -m pip install "conductor-core[providers] @ git+https://github.com/laceyp99/conductor-core.git@v0.26.0"
+    python -m pip install "conductor-core[providers] @ git+https://github.com/laceyp99/conductor-core.git@v0.27.0"
     ```
 
 Provider extras are `openai`, `anthropic`, `google`, and `ollama`. OpenRouter
@@ -43,13 +43,18 @@ result = engine.generate(
     )
 )
 
+if result.status == "failed":
+    print(result.loop.model_dump_json())  # Keep the loop you paid for.
+    raise result.error
 print(result.generation_id)
 print(result.midi_path)
 print(result.cost)
 ```
 
 `generate()` is synchronous. It calls the selected provider, converts the
-validated loop to MIDI, and persists the artifacts before returning. See
+validated loop to MIDI, and persists the artifacts before returning. If the loop
+cannot be saved, it returns a failure that
+[still holds the loop](generation.md#when-a-loop-cannot-be-saved). See
 [`scripts/generate_midi.py`](https://github.com/laceyp99/conductor-core/blob/main/scripts/generate_midi.py)
 for a command-line example with model, effort, and audio controls. It makes
 a real provider call and may incur usage charges. See the
