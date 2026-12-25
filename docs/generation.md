@@ -55,7 +55,7 @@ flats, such as `D#` major, are listed with single accidentals instead:
 sharps for sharp roots and flats for flat roots.
 
 The `Chords` line gives the triad on each scale degree so the model can look up
-Roman numerals in `description`. Uppercase numerals are major or augmented;
+Roman numerals in `description`. Uppercase numerals are major;
 lowercase numerals are minor or diminished. Chord roots use the same spelling as
 the scale notes.
 
