@@ -11,6 +11,7 @@ to low. Importing this module does not make a provider call.
 """
 
 import argparse
+import json
 
 from conductor_core import EngineConfig, GenerationRequest, LoopGenerationEngine
 
@@ -65,6 +66,11 @@ def format_cost(cost):
     return f"${cost:.6f}" if cost is not None else "unavailable"
 
 
+def format_loop(loop):
+    """Format a loop as ASCII JSON, which prints on any console encoding."""
+    return json.dumps(loop.model_dump(mode="json"))
+
+
 def main(
     engine=None,
     *,
@@ -95,7 +101,7 @@ def main(
     if result.status == "failed":
         print(f"\nEstimated provider cost: {format_cost(result.cost)}")
         # Storage may be failing, so print the only copy instead of writing a file.
-        print(result.loop.model_dump_json())
+        print(format_loop(result.loop))
         raise SystemExit(f"Generation not saved ({result.code}): {result.error}")
 
     print("\nGeneration complete")

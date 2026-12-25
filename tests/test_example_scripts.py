@@ -61,11 +61,12 @@ def midi_result():
 
 
 @pytest.fixture
-def unsaved_result(sample_loop):
+def unsaved_result(loop_factory, note_factory):
+    loop = loop_factory(bars=[[note_factory(pitch="F♯")], [], [], []])
     return GenerationFailure(
         code="save_failed",
         error=OSError("disk full"),
-        loop=sample_loop,
+        loop=loop,
         messages=[],
         cost=0.25,
     )
@@ -105,9 +106,7 @@ def test_generate_midi_reports_progress_and_returns_result(engine, midi_result, 
     assert "Request started" in capsys.readouterr().out
 
 
-def test_generate_midi_prints_recoverable_unsaved_loop(
-    engine, unsaved_result, capsys, sample_loop
-):
+def test_generate_midi_prints_recoverable_unsaved_loop(engine, unsaved_result, capsys):
     script = load_script("generate_midi")
     engine.generate.return_value = unsaved_result
 
@@ -116,7 +115,9 @@ def test_generate_midi_prints_recoverable_unsaved_loop(
 
     output = capsys.readouterr().out
     assert "$0.250000" in output
-    assert Loop.model_validate_json(output.splitlines()[-1]) == sample_loop
+    # Piped Windows output may not be able to encode a Unicode accidental.
+    assert output.isascii()
+    assert Loop.model_validate_json(output.splitlines()[-1]) == unsaved_result.loop
 
 
 def test_generate_variations_reports_batch_and_progress(engine, batch_result, capsys):
@@ -250,7 +251,9 @@ def test_effort_sweep_attempts_every_advertised_effort_after_failure(
     assert "2 of 3 generations failed" in error_output
     assert "provider failure" in output
     assert "disk full" in output
-    assert unsaved_result.loop.model_dump_json() in output
+    assert output.isascii()
+    [loop_line] = [line for line in output.splitlines() if "Loop: " in line]
+    assert Loop.model_validate_json(loop_line.split("Loop: ")[1]) == unsaved_result.loop
     assert midi_result.midi_path in output
 
 
