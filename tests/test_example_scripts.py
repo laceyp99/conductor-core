@@ -116,8 +116,6 @@ def test_generate_midi_prints_recoverable_unsaved_loop(engine, unsaved_result, c
 
     output = capsys.readouterr().out
     assert "$0.250000" in output
-    # Piped Windows output may not be able to encode a Unicode accidental.
-    assert output.isascii()
     assert Loop.model_validate_json(output.splitlines()[-1]) == unsaved_result.loop
 
 
@@ -160,7 +158,6 @@ def test_generate_variations_prints_recoverable_unsaved_loop(
     script.main(engine=engine)
 
     output = capsys.readouterr().out
-    assert output.isascii()
     assert Loop.model_validate_json(output.splitlines()[-1]) == loop
 
 
@@ -218,7 +215,7 @@ def test_paid_example_cli_passes_request_options(
     "name", ["generate_midi", "generate_midi_efforts", "generate_variations"]
 )
 def test_example_cli_prints_unicode_warnings_to_legacy_encoding(
-    name, engine, monkeypatch, midi_result, batch_result
+    name, engine, monkeypatch, midi_result, batch_result, unsaved_result
 ):
     warning = "Adjusted the F♯ chord."
     midi_result.warnings = (warning,)
@@ -228,6 +225,10 @@ def test_example_cli_prints_unicode_warnings_to_legacy_encoding(
             generation=SimpleNamespace(id="one", midi_path="one.mid", audio_path=None),
             warnings=(warning,),
         ),
+    )
+    loop = unsaved_result.loop
+    batch_result.failures = (
+        VariationFailure(index=1, code="save_failed", loop=loop, message="disk full"),
     )
     engine.generate.return_value = midi_result
     engine.generate_variations.return_value = batch_result
@@ -241,7 +242,10 @@ def test_example_cli_prints_unicode_warnings_to_legacy_encoding(
     runpy.run_path(script, run_name="__main__")
 
     sys.stdout.flush()
-    assert b"Adjusted the F\\u266f chord." in output.getvalue()
+    printed = output.getvalue().decode("ascii")
+    assert "Adjusted the F\\u266f chord." in printed
+    if name == "generate_variations":
+        assert Loop.model_validate_json(printed.splitlines()[-1]) == loop
 
 
 def test_effort_sweep_attempts_every_advertised_effort_after_failure(
@@ -286,7 +290,6 @@ def test_effort_sweep_attempts_every_advertised_effort_after_failure(
     assert "2 of 3 generations failed" in error_output
     assert "provider failure" in output
     assert "disk full" in output
-    assert output.isascii()
     [loop_line] = [line for line in output.splitlines() if "Loop: " in line]
     assert Loop.model_validate_json(loop_line.split("Loop: ")[1]) == unsaved_result.loop
     assert midi_result.midi_path in output

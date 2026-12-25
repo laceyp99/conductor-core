@@ -10,7 +10,6 @@ from the repository root. Importing this module does not make a provider call.
 """
 
 import argparse
-import json
 
 from conductor_core import (
     EngineConfig,
@@ -107,8 +106,7 @@ def main(
             f"\nVariation {failure.index + 1} was not saved ({failure.code}): {failure.message}"
         )
         # Storage may be failing, so print the only copy instead of writing a file.
-        # ASCII JSON prints on any console encoding.
-        print(json.dumps(failure.loop.model_dump(mode="json")))
+        print(failure.loop.model_dump_json())
 
     return result
 

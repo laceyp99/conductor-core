@@ -20,7 +20,6 @@ from generate_midi import (
     add_render_audio_argument,
     escape_unprintable_output,
     format_cost,
-    format_loop,
 )
 
 from conductor_core import EngineConfig, GenerationRequest, LoopGenerationEngine
@@ -96,7 +95,7 @@ def main(argv=None, *, engine=None):
                 print(f"{prefix} Not saved ({result.code}): {result.error}")
                 print(f"{prefix} Estimated provider cost: {cost}")
                 # Storage may be failing, so print the only copy of the loop.
-                print(f"{prefix} Loop: {format_loop(result.loop)}")
+                print(f"{prefix} Loop: {result.loop.model_dump_json()}")
                 continue
             results[effort] = result
             print(f"{prefix} MIDI: {result.midi_path}")
