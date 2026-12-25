@@ -136,6 +136,7 @@ from conductor_core import AudioRenderingError
 
 result = engine.generate(request)
 if result.status == "failed":
+    print(result.loop.model_dump_json())  # Keep the loop you paid for.
     raise result.error
 print(result.midi_path)
 try:

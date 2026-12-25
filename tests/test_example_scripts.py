@@ -246,7 +246,8 @@ def test_effort_sweep_attempts_every_advertised_effort_after_failure(
         and request.render_audio
         for request in requests
     )
-    output = capsys.readouterr().out
+    output, error_output = capsys.readouterr()
+    assert "2 of 3 generations failed" in error_output
     assert "provider failure" in output
     assert "disk full" in output
     assert unsaved_result.loop.model_dump_json() in output

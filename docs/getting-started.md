@@ -44,6 +44,7 @@ result = engine.generate(
 )
 
 if result.status == "failed":
+    print(result.loop.model_dump_json())  # Keep the loop you paid for.
     raise result.error
 print(result.generation_id)
 print(result.midi_path)
