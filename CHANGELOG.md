@@ -8,6 +8,14 @@ while its public API is still in initial development.
 
 ## [Unreleased]
 
+## [0.27.1] - 2026-12-25
+
+### Fixed
+
+- Printing or logging `ProviderCredentials` or `EngineConfig` no longer shows API
+  keys. `ollama_host` stays visible. `dataclasses.asdict()` and direct attribute
+  access still return the keys.
+
 ## [0.27.0] - 2026-12-25
 
 ### Added
