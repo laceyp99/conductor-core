@@ -5,9 +5,11 @@ from typing import get_type_hints
 import pytest
 
 from conductor_core import (
+    EngineConfig,
     GenerationMetadata,
     GenerationRequest,
     GenerationResult,
+    ProviderCredentials,
     VariationGenerationRequest,
 )
 from conductor_core.models import Loop
@@ -159,3 +161,18 @@ class DeferredPathLike(os.PathLike):
 @pytest.mark.parametrize("soundfont_path", [Path("custom.sf2"), DeferredPathLike()])
 def test_generation_request_accepts_pathlike_without_evaluating_it(soundfont_path):
     assert make_request(soundfont_path=soundfont_path).soundfont_path is soundfont_path
+
+
+def test_printing_credentials_and_config_hides_api_keys():
+    credentials = ProviderCredentials(
+        openai_api_key="SECRET-openai",
+        anthropic_api_key="SECRET-anthropic",
+        google_api_key="SECRET-google",
+        openrouter_api_key="SECRET-openrouter",
+        ollama_host="http://ollama.test",
+    )
+
+    for value in (credentials, EngineConfig(provider_credentials=credentials)):
+        for text in (repr(value), str(value)):
+            assert "SECRET" not in text
+            assert "http://ollama.test" in text
