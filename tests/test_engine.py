@@ -1,6 +1,7 @@
 import json
 import os
 from pathlib import Path
+from unittest.mock import Mock
 
 import pytest
 
@@ -8,6 +9,7 @@ from conductor_core import (
     AudioRenderingError,
     AudioUpdateInProgressError,
     EngineConfig,
+    GenerationFailure,
     GenerationRequest,
     GenerationResult,
     LoopGenerationEngine,
@@ -18,6 +20,12 @@ from conductor_core import engine as engine_module
 from conductor_core.midi import midi_to_loop
 from conductor_core.provider_types import ProviderMessage
 from conductor_core.routing import LoopProviderResult, VariationProviderResult
+
+
+def generate_saved(engine, request, **kwargs) -> GenerationResult:
+    result = engine.generate(request, **kwargs)
+    assert result.status == "complete"
+    return result
 
 
 @pytest.mark.parametrize("variations", [False, True])
@@ -69,7 +77,9 @@ def test_retrigger_export_preserves_original_loop_in_message_history(
         ]
         results = batch.items
     else:
-        result = engine.generate(GenerationRequest(*request_values, provider="OpenAI"))
+        result = generate_saved(
+            engine, GenerationRequest(*request_values, provider="OpenAI")
+        )
         history_path = Path(result.midi_path).with_name("messages.json")
         saved_messages = json.loads(history_path.read_text(encoding="utf-8"))
         results = [result]
@@ -147,7 +157,8 @@ def test_engine_generates_persisted_artifacts_with_mocked_provider(
             request_timeout=2.5,
         )
     )
-    result = engine.generate(
+    result = generate_saved(
+        engine,
         GenerationRequest(
             key="C",
             scale="Major",
@@ -236,14 +247,14 @@ def test_engine_retains_current_generation_when_prior_timestamp_is_in_future(
         model="gpt-4o-mini",
         render_audio=False,
     )
-    prior = engine.generate(request)
+    prior = generate_saved(engine, request)
     prior_directory = Path(prior.midi_path).parent
     prior_metadata_path = prior_directory / "metadata.json"
     prior_metadata = json.loads(prior_metadata_path.read_text(encoding="utf-8"))
     prior_metadata["timestamp"] = "2099-01-01T00:00:00"
     prior_metadata_path.write_text(json.dumps(prior_metadata), encoding="utf-8")
 
-    current = engine.generate(request)
+    current = generate_saved(engine, request)
 
     assert current.generation_id != prior.generation_id
     assert Path(current.midi_path).is_file()
@@ -278,8 +289,8 @@ def test_engine_returns_saved_generation_when_retention_cannot_read(
         model="gpt-4o-mini",
     )
     unlimited = LoopGenerationEngine(EngineConfig(artifact_root=root))
-    unreadable_prior = unlimited.generate(request)
-    readable_prior = unlimited.generate(request)
+    unreadable_prior = generate_saved(unlimited, request)
+    readable_prior = generate_saved(unlimited, request)
     unreadable = (
         Path(unreadable_prior.midi_path).parent if failing_call == "lstat" else root
     )
@@ -292,7 +303,7 @@ def test_engine_returns_saved_generation_when_retention_cannot_read(
 
     engine = LoopGenerationEngine(EngineConfig(artifact_root=root, max_generations=1))
     monkeypatch.setattr(os, failing_call, deny_unreadable)
-    result = engine.generate(request)
+    result = generate_saved(engine, request)
 
     assert engine.store.get_generation(result.generation_id) == result.metadata
     assert Path(unreadable_prior.midi_path).is_file()
@@ -314,7 +325,8 @@ def generate_audio(monkeypatch, tmp_path, sample_loop):
     )
 
     def generate(*, render_audio=True, progress_callback=None, **request_options):
-        return engine.generate(
+        return generate_saved(
+            engine,
             GenerationRequest(
                 key="C",
                 scale="Major",
@@ -601,14 +613,15 @@ def test_engine_surfaces_warning_for_defensively_dropped_pitch(
     engine = LoopGenerationEngine(
         EngineConfig.from_defaults(artifact_root=tmp_path / "generations")
     )
-    result = engine.generate(
+    result = generate_saved(
+        engine,
         GenerationRequest(
             key="C",
             scale="Major",
             description="loop with a hallucinated pitch",
             provider="OpenAI",
             model="gpt-4o-mini",
-        )
+        ),
     )
 
     assert result.warnings == [
@@ -642,35 +655,92 @@ def test_engine_config_rejects_non_positive_storage_limit(max_generations):
         EngineConfig.from_defaults(max_generations=max_generations)
 
 
-def test_engine_cleans_unfinalized_workspace_when_processing_fails(
-    monkeypatch,
-    tmp_path,
-):
+@pytest.fixture
+def paid_engine(monkeypatch, tmp_path, sample_loop):
     monkeypatch.setattr(
         engine_module.routing,
         "generate_midi",
         lambda **kwargs: LoopProviderResult(
-            loop=None,  # ty: ignore[invalid-argument-type]  # Simulate a malformed provider response.
-            messages=[],
-            cost=0,
+            loop=sample_loop,
+            messages=[{"role": "assistant", "content": "paid response"}],
+            cost=0.25,
             provider="OpenAI",
         ),
     )
+    return LoopGenerationEngine(EngineConfig(artifact_root=tmp_path / "generations"))
 
-    engine = LoopGenerationEngine(
-        EngineConfig.from_defaults(artifact_root=tmp_path / "generations")
+
+SAVE_REQUEST = GenerationRequest(
+    "C", "Major", "paid loop", "gpt-4o-mini", provider="OpenAI"
+)
+
+
+def break_step(monkeypatch, engine, step, error):
+    target, name = {
+        "convert": (engine_module, "loop_to_midi"),
+        "folder": (engine.store, "create_generation_workspace"),
+        "midi file": (engine_module.MidiFile, "save"),
+        "messages": (engine_module.json, "dump"),
+        "finalize": (engine.store, "finalize_generation"),
+    }[step]
+    monkeypatch.setattr(target, name, Mock(side_effect=error))
+
+
+@pytest.mark.parametrize(
+    ("step", "code"),
+    [
+        ("convert", "midi_failed"),
+        ("folder", "save_failed"),
+        ("midi file", "save_failed"),
+        ("messages", "save_failed"),
+        ("finalize", "save_failed"),
+    ],
+)
+def test_unsaved_generation_returns_paid_response(
+    monkeypatch, tmp_path, paid_engine, sample_loop, step, code
+):
+    error = OSError("disk full")
+    break_step(monkeypatch, paid_engine, step, error)
+
+    result = paid_engine.generate(SAVE_REQUEST)
+
+    assert result == GenerationFailure(
+        code=code,
+        error=error,
+        loop=sample_loop,
+        messages=[{"role": "assistant", "content": "paid response"}],
+        cost=0.25,
+    )
+    assert result.status == "failed"
+    assert paid_engine.store.load_history() == []
+    assert list(tmp_path.glob("generations/gen_*")) == []
+
+
+def test_cleanup_failure_does_not_hide_unsaved_generation(
+    monkeypatch, paid_engine, caplog
+):
+    error = OSError("disk full")
+    break_step(monkeypatch, paid_engine, "finalize", error)
+    monkeypatch.setattr(
+        paid_engine.store,
+        "cleanup_generation_workspace",
+        Mock(side_effect=PermissionError("folder locked")),
     )
 
-    with pytest.raises(ValueError, match="loop object is None"):
-        engine.generate(
-            GenerationRequest(
-                key="C",
-                scale="Major",
-                description="broken loop",
-                provider="OpenAI",
-                model="gpt-4o-mini",
-            )
-        )
+    result = paid_engine.generate(SAVE_REQUEST)
 
-    generations_root = tmp_path / "generations"
-    assert not generations_root.exists() or list(generations_root.iterdir()) == []
+    assert isinstance(result, GenerationFailure)
+    assert result.error is error
+    assert "folder locked" in caplog.text
+    assert paid_engine.store.load_history() == []
+
+
+def test_interrupted_save_still_raises_and_cleans_up(
+    monkeypatch, tmp_path, paid_engine
+):
+    break_step(monkeypatch, paid_engine, "finalize", KeyboardInterrupt())
+
+    with pytest.raises(KeyboardInterrupt):
+        paid_engine.generate(SAVE_REQUEST)
+
+    assert list(tmp_path.glob("generations/gen_*")) == []

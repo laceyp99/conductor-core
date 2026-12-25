@@ -4,7 +4,7 @@ import os
 from dataclasses import dataclass, field
 from math import isfinite
 from pathlib import Path
-from typing import get_args
+from typing import Literal, get_args
 
 from conductor_core.models import Loop
 from conductor_core.music import (
@@ -293,3 +293,26 @@ class GenerationResult:
     cost: float | None
     metadata: GenerationMetadata
     warnings: list[str] = field(default_factory=list)
+    status: Literal["complete"] = field(default="complete", init=False)
+
+
+@dataclass(frozen=True)
+class GenerationFailure:
+    """A paid-for loop that Core could not save. No files or history remain.
+
+    Attributes:
+        code: "midi_failed" when the loop could not be converted to MIDI, so
+            saving again will not help. "save_failed" when the files could not
+            be written; the loop itself can still be exported.
+        error: The original exception.
+        loop: Validated loop from the provider.
+        messages: Provider messages, as in ``GenerationResult``.
+        cost: Provider cost, or None when unavailable.
+    """
+
+    code: Literal["midi_failed", "save_failed"]
+    error: Exception
+    loop: Loop
+    messages: list[ProviderMessage]
+    cost: float | None
+    status: Literal["failed"] = field(default="failed", init=False)

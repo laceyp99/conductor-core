@@ -12,6 +12,7 @@ from conductor_core.music import (
 
 expected_public_api = {
     "EngineConfig",
+    "GenerationFailure",
     "GenerationMetadata",
     "GenerationRequest",
     "GenerationResult",

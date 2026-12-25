@@ -9,7 +9,12 @@ from unittest.mock import Mock, create_autospec
 
 import pytest
 
-from conductor_core import LoopGenerationEngine, ProgressEvent, VariationFailure
+from conductor_core import (
+    GenerationFailure,
+    LoopGenerationEngine,
+    ProgressEvent,
+    VariationFailure,
+)
 from conductor_core.models import Loop
 
 SCRIPTS_ROOT = Path(__file__).parents[1] / "scripts"
@@ -46,11 +51,23 @@ def test_importing_generation_example_never_starts_generation(name, monkeypatch)
 @pytest.fixture
 def midi_result():
     return SimpleNamespace(
+        status="complete",
         generation_id="example-id",
         midi_path="loop.mid",
         audio_path=None,
         cost=None,
         warnings=(),
+    )
+
+
+@pytest.fixture
+def unsaved_result(sample_loop):
+    return GenerationFailure(
+        code="save_failed",
+        error=OSError("disk full"),
+        loop=sample_loop,
+        messages=[],
+        cost=0.25,
     )
 
 
@@ -86,6 +103,20 @@ def test_generate_midi_reports_progress_and_returns_result(engine, midi_result, 
 
     call.kwargs["progress_callback"](ProgressEvent("provider_call", "Request started"))
     assert "Request started" in capsys.readouterr().out
+
+
+def test_generate_midi_prints_recoverable_unsaved_loop(
+    engine, unsaved_result, capsys, sample_loop
+):
+    script = load_script("generate_midi")
+    engine.generate.return_value = unsaved_result
+
+    with pytest.raises(SystemExit, match="disk full"):
+        script.main(engine=engine)
+
+    output = capsys.readouterr().out
+    assert "$0.250000" in output
+    assert Loop.model_validate_json(output.splitlines()[-1]) == sample_loop
 
 
 def test_generate_variations_reports_batch_and_progress(engine, batch_result, capsys):
@@ -178,7 +209,7 @@ def test_paid_example_cli_passes_request_options(
 
 
 def test_effort_sweep_attempts_every_advertised_effort_after_failure(
-    monkeypatch, capsys, engine, midi_result
+    monkeypatch, capsys, engine, midi_result, unsaved_result
 ):
     monkeypatch.syspath_prepend(str(SCRIPTS_ROOT))
     script = load_script("generate_midi_efforts")
@@ -187,7 +218,7 @@ def test_effort_sweep_attempts_every_advertised_effort_after_failure(
     monkeypatch.setattr(script, "get_model_info", lambda: metadata)
     engine.generate.side_effect = [
         RuntimeError("provider failure"),
-        midi_result,
+        unsaved_result,
         midi_result,
     ]
 
@@ -217,6 +248,8 @@ def test_effort_sweep_attempts_every_advertised_effort_after_failure(
     )
     output = capsys.readouterr().out
     assert "provider failure" in output
+    assert "disk full" in output
+    assert unsaved_result.loop.model_dump_json() in output
     assert midi_result.midi_path in output
 
 
