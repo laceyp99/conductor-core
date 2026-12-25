@@ -375,10 +375,7 @@ def loop_gen(
     system_prompt: str | None = None,
     request_timeout: float | None = None,
 ) -> tuple[objects.Loop, list[ProviderMessage], float | None]:
-    """Generate a MIDI loop using the specified Anthropic model and prompt.
-
-    ``temp`` is ignored because Anthropic's current API rejects it on every model.
-    """
+    """Generate a MIDI loop using the specified Anthropic model and prompt."""
     if Anthropic is None:
         raise ImportError("Install conductor-core[anthropic] to use Anthropic models.")
     model_config = utils.get_model_info()["models"]["Anthropic"][model]
@@ -470,10 +467,7 @@ def variations_gen(
 ) -> tuple[
     VariationCollection, list[ProviderMessage], float | None, VariationUsage | None
 ]:
-    """Generate an ordered collection of loops in one Anthropic response.
-
-    ``temp`` is ignored because Anthropic's current API rejects it on every model.
-    """
+    """Generate an ordered collection of loops in one Anthropic response."""
     if Anthropic is None:
         raise ImportError("Install conductor-core[anthropic] to use Anthropic models.")
     model_config = utils.get_model_info()["models"]["Anthropic"][model]
