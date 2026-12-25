@@ -8,6 +8,21 @@ while its public API is still in initial development.
 
 ## [Unreleased]
 
+## [0.27.1] - 2026-12-25
+
+### Fixed
+
+- Claude Sonnet 4.6, Opus 4.6, Opus 4.5, and Haiku 4.5 no longer receive a
+  `temperature`, which Anthropic's API rejects when called through SDK 2.x.
+
+### Changed
+
+- Core now ignores `temperature` for every Claude model. The four models above
+  use Anthropic's default of `1.0`, so results that relied on a lower value,
+  including Core's default of `0.0`, will vary more between runs. Their
+  metadata reports `temperature_supported: false` and no longer sets
+  `thinking_fixed_temperature`.
+
 ## [0.27.0] - 2026-12-25
 
 ### Added

@@ -612,7 +612,7 @@
             "claude-sonnet-4-6":{
                 "extended_thinking": true,
                 "thinking_off": "disabled",
-                "thinking_fixed_temperature": 1.0,
+                "temperature_supported": false,
                 "effort_options": ["low", "medium", "high", "max"],
                 "max_tokens": 128000,
                 "cost": {
@@ -631,7 +631,7 @@
             "claude-opus-4-6":{
                 "extended_thinking": true,
                 "thinking_off": "disabled",
-                "thinking_fixed_temperature": 1.0,
+                "temperature_supported": false,
                 "effort_options": ["low", "medium", "high", "max"],
                 "max_tokens": 128000,
                 "cost": {
@@ -650,7 +650,7 @@
             "claude-opus-4-5":{
                 "extended_thinking": true,
                 "thinking_off": "disabled",
-                "thinking_fixed_temperature": 1.0,
+                "temperature_supported": false,
                 "max_tokens": 64000,
                 "max_thinking_budget": 59000,
                 "cost": {
@@ -669,7 +669,7 @@
             "claude-haiku-4-5":{
                 "extended_thinking": true,
                 "thinking_off": "disabled",
-                "thinking_fixed_temperature": 1.0,
+                "temperature_supported": false,
                 "max_tokens": 64000,
                 "max_thinking_budget": 59000,
                 "cost": {

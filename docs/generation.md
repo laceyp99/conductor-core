@@ -190,9 +190,11 @@ selection.
 
 Models with `temperature_supported: false` reject or ignore a caller-selected
 temperature, so Core never sends one and ignores the requested `temperature`.
-Many reasoning models behave this way.
+Many reasoning models and every Claude model behave this way. Claude uses
+Anthropic's default of `1.0`.
 
-Some models require a fixed temperature while thinking is enabled. A model's
+A model can require a fixed temperature while thinking is enabled, though no
+bundled model currently does. A model's
 `thinking_fixed_temperature` reports the temperature Core sends in that case,
 regardless of the requested one. When the field is absent or `null` and the
 model supports temperature, Core sends the requested value. Ollama's
