@@ -8,6 +8,16 @@ while its public API is still in initial development.
 
 ## [Unreleased]
 
+## [0.28.0] - 2026-12-25
+
+### Removed
+
+- The `harmonic minor` and `melodic minor` scales. Requests that use them now
+  raise `ValueError`; use `major` or `minor` (natural minor) instead. The
+  packaged prompts described every minor key as natural minor, so these two
+  scales sent the model conflicting instructions. Saved generations that used
+  them still load.
+
 ## [0.27.0] - 2026-12-25
 
 ### Added
