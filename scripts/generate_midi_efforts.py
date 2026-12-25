@@ -18,6 +18,7 @@ from generate_midi import (
     SOUNDFONT_PATH,
     TEMPERATURE,
     add_render_audio_argument,
+    escape_unprintable_output,
     format_cost,
     format_loop,
 )
@@ -111,4 +112,5 @@ def main(argv=None, *, engine=None):
 
 
 if __name__ == "__main__":
+    escape_unprintable_output()
     main()

@@ -157,6 +157,7 @@ def test_batch_status_and_diagnostics_follow_outcomes(
     batch = build(*codes)
 
     assert batch.status == status
+    assert batch.model_dump(exclude_unset=True)["status"] == status
     assert VariationBatchResult.model_validate_json(batch.model_dump_json()) == batch
     with pytest.raises(ValidationError, match="batch diagnostics must be"):
         build(*([] if codes else ["wrong_count"]))

@@ -11,7 +11,9 @@ to low. Importing this module does not make a provider call.
 """
 
 import argparse
+import io
 import json
+import sys
 
 from conductor_core import EngineConfig, GenerationRequest, LoopGenerationEngine
 
@@ -59,6 +61,12 @@ def add_render_audio_argument(parser, *, default=RENDER_AUDIO):
         metavar="{true,false}",
         help=f"Render MP3s (default: {str(default).lower()})",
     )
+
+
+def escape_unprintable_output():
+    """Escape characters stdout cannot encode, such as F♯ in piped Windows output."""
+    if isinstance(sys.stdout, io.TextIOWrapper):
+        sys.stdout.reconfigure(errors="backslashreplace")
 
 
 def format_cost(cost):
@@ -119,6 +127,7 @@ def main(
 
 
 if __name__ == "__main__":
+    escape_unprintable_output()
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("model", nargs="?", default=MODEL, help="Provider model ID")
     parser.add_argument(

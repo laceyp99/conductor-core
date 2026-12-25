@@ -142,4 +142,5 @@ class VariationBatchResult(_VariationContract):
             raise ValueError("batch status must agree with item outcomes")
         # The model is frozen, so set the derived status directly.
         object.__setattr__(self, "status", status)
+        self.model_fields_set.add("status")
         return self

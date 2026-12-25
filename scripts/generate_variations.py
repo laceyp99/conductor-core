@@ -114,8 +114,9 @@ def main(
 
 
 if __name__ == "__main__":
-    from generate_midi import add_render_audio_argument
+    from generate_midi import add_render_audio_argument, escape_unprintable_output
 
+    escape_unprintable_output()
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("model", nargs="?", default=MODEL, help="Provider model ID")
     parser.add_argument(

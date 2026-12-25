@@ -1,4 +1,5 @@
 import importlib.util
+import io
 import json
 import runpy
 import sys
@@ -211,6 +212,36 @@ def test_paid_example_cli_passes_request_options(
     assert request.render_audio is render_audio
     if name == "generate_variations":
         assert request.count == 3
+
+
+@pytest.mark.parametrize(
+    "name", ["generate_midi", "generate_midi_efforts", "generate_variations"]
+)
+def test_example_cli_prints_unicode_warnings_to_legacy_encoding(
+    name, engine, monkeypatch, midi_result, batch_result
+):
+    warning = "Adjusted the F♯ chord."
+    midi_result.warnings = (warning,)
+    batch_result.items = (
+        SimpleNamespace(
+            index=0,
+            generation=SimpleNamespace(id="one", midi_path="one.mid", audio_path=None),
+            warnings=(warning,),
+        ),
+    )
+    engine.generate.return_value = midi_result
+    engine.generate_variations.return_value = batch_result
+    output = io.BytesIO()
+    script = str(SCRIPTS_ROOT / f"{name}.py")
+    monkeypatch.syspath_prepend(str(SCRIPTS_ROOT))
+    monkeypatch.setattr("conductor_core.LoopGenerationEngine", lambda config: engine)
+    monkeypatch.setattr(sys, "argv", [script, "gpt-6-sol", "--provider", "OpenAI"])
+    monkeypatch.setattr(sys, "stdout", io.TextIOWrapper(output, encoding="cp1252"))
+
+    runpy.run_path(script, run_name="__main__")
+
+    sys.stdout.flush()
+    assert b"Adjusted the F\\u266f chord." in output.getvalue()
 
 
 def test_effort_sweep_attempts_every_advertised_effort_after_failure(
