@@ -17,6 +17,10 @@ while its public API is still in initial development.
   the clash is brief. Core now tries a locked `metadata.json` or batch manifest up
   to five times, waiting about 15 ms in total, before it reports the original
   `PermissionError`.
+- On Windows, deleting a generation while one of its files is open no longer
+  removes only some of its files. `delete_generation()` returns `False` and leaves
+  the generation complete. If Core removes a generation from history but cannot
+  delete its files, it returns `True` and logs a warning with their location.
 
 ## [0.29.0] - 2026-12-25
 

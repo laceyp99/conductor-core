@@ -1409,7 +1409,8 @@ def delete_generation(gen_id: str) -> bool:
         gen_id: The generation ID to delete.
 
     Returns:
-        bool: True if deleted successfully, False otherwise.
+        bool: True once the generation is gone from history. False if it was not
+        found or could not be deleted; its files are then unchanged.
     """
     return _delete_generation(_resolve_artifact_root(), gen_id)
 
@@ -1418,17 +1419,31 @@ def _delete_generation(artifact_root: str | Path, gen_id: str) -> bool:
     """Delete a generation from an explicit artifact root."""
     gen_dir = _get_generation_dir(gen_id, artifact_root)
 
-    if not os.path.exists(gen_dir):
+    if not os.path.isdir(gen_dir):
         logger.warning("Generation not found: %s", gen_id)
         return False
 
+    # Windows refuses to rename a directory while a file inside it is open, so a
+    # locked generation stays complete instead of losing only some of its files.
+    # History ignores the new name.
+    removed_dir = os.path.join(os.path.dirname(gen_dir), f".deleting-{uuid4().hex[:8]}")
     try:
-        shutil.rmtree(gen_dir)
-        logger.info("Deleted generation: %s", gen_id)
-        return True
-    except Exception as e:
-        logger.exception("Failed to delete generation %s: %s", gen_id, e)
+        _retry_file_access(lambda: os.rename(gen_dir, removed_dir))
+    except OSError as exc:
+        logger.exception("Failed to delete generation %s: %s", gen_id, exc)
         return False
+
+    try:
+        _retry_file_access(lambda: shutil.rmtree(removed_dir))
+    except OSError as exc:
+        logger.warning(
+            "Deleted generation %s but could not remove its files from %s: %s",
+            gen_id,
+            removed_dir,
+            exc,
+        )
+    logger.info("Deleted generation: %s", gen_id)
+    return True
 
 
 def _enforce_limit(
