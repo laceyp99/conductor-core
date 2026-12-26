@@ -13,13 +13,17 @@ while its public API is still in initial development.
 ### Fixed
 
 - Google requests now raise `ProviderConnectionError` when the server closes the
-  connection early, instead of a raw `httpx2` error.
+  connection early, a proxy fails, or a compressed reply is corrupted, instead of
+  a raw `httpx2` error.
 - Claude requests now raise `ProviderConnectionError` when the connection drops
   mid-reply and `ProviderTimeoutError` when the reply stalls, instead of raw
   `httpx` or `httpx2` errors.
-- Google, OpenAI, and OpenRouter requests now raise `ProviderResponseError` when
-  a reply marked as JSON cannot be read, instead of a raw `JSONDecodeError` or
-  `UnicodeDecodeError`.
+- Google, Claude, OpenAI, and OpenRouter requests now raise
+  `ProviderResponseError` when a reply is not readable JSON, instead of a raw
+  `JSONDecodeError` or `UnicodeDecodeError`.
+- OpenAI and OpenRouter requests now raise `ProviderResponseError` when a
+  successful reply is a web page or is not a JSON object, instead of a raw
+  `AttributeError`.
 
 ### Changed
 

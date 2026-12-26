@@ -4,6 +4,7 @@ from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
+from openai_fakes import fake_responses
 from pydantic import ValidationError
 from thinking_requests import capture_thinking_request
 
@@ -722,7 +723,7 @@ def test_direct_disabled_thinking_ignores_invalid_effort(
 
     client = SimpleNamespace(
         close=Mock(),
-        responses=SimpleNamespace(parse=capture_request),
+        responses=fake_responses(capture_request),
         models=SimpleNamespace(generate_content=capture_request),
         messages=SimpleNamespace(create=capture_request),
     )
@@ -913,7 +914,7 @@ def _fake_openai(payload):
         # The SDK validates the JSON against text_format inside parse().
         return objects.Loop.model_validate_json(payload)
 
-    return SimpleNamespace(close=Mock(), responses=SimpleNamespace(parse=parse))
+    return SimpleNamespace(close=Mock(), responses=fake_responses(parse))
 
 
 def _fake_gemini(payload):

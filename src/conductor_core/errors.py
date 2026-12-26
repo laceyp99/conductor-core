@@ -76,8 +76,8 @@ class ProviderResponseError(ProviderRequestError):
     """A provider answered, but Core could not use the answer.
 
     Raised when model output is missing or is not valid music, such as an
-    unknown note name. Google, OpenAI, and OpenRouter also raise it when a JSON
-    reply cannot be read. ``operation`` is ``"response"``. The validation or
+    unknown note name. Hosted providers also raise it when a reply
+    contains JSON that cannot be read. ``operation`` is ``"response"``. The validation or
     decoding error, when there is one, is the ``__cause__``.
     """
 

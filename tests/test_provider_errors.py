@@ -67,6 +67,8 @@ HOSTED_PROVIDERS = [
         ("ReadTimeout", ProviderTimeoutError),
         ("ConnectError", ProviderConnectionError),
         ("RemoteProtocolError", ProviderConnectionError),
+        ("ProxyError", ProviderConnectionError),
+        ("DecodingError", ProviderConnectionError),
     ],
 )
 @pytest.mark.parametrize("operation", ["initialize", "loop_gen", "variations_gen"])
@@ -103,7 +105,14 @@ def test_google_normalizes_transport_errors(
 
 
 @pytest.mark.parametrize("generation", ["loop_gen", "variations_gen"])
-@pytest.mark.parametrize("body", [b"not json", b"{\xff}"], ids=["bad-json", "bad-utf8"])
+@pytest.mark.parametrize(
+    ("content_type", "body"),
+    [
+        pytest.param("application/json", b"not json", id="bad-json"),
+        pytest.param("application/json", b"{\xff}", id="bad-utf8"),
+        pytest.param("text/html", b"<html>Sign in</html>", id="web-page"),
+    ],
+)
 @pytest.mark.parametrize(
     ("module", "initializer_name", "provider", "model"),
     [
@@ -118,13 +127,20 @@ def test_google_normalizes_transport_errors(
     ],
 )
 def test_unreadable_json_reply_is_a_response_error(
-    monkeypatch, module, initializer_name, provider, model, body, generation
+    monkeypatch,
+    module,
+    initializer_name,
+    provider,
+    model,
+    content_type,
+    body,
+    generation,
 ):
-    """Run the real SDKs against a successful reply with a broken JSON body."""
+    """Run the real SDKs against a successful reply that is not JSON."""
     http_client = httpx2.Client(
         transport=httpx2.MockTransport(
             lambda _: httpx2.Response(
-                200, headers={"content-type": "application/json"}, content=body
+                200, headers={"content-type": content_type}, content=body
             )
         )
     )
@@ -144,6 +160,27 @@ def test_unreadable_json_reply_is_a_response_error(
     assert isinstance(
         raised.value.__cause__, (json.JSONDecodeError, UnicodeDecodeError)
     )
+
+
+@pytest.mark.parametrize("generation", ["loop_gen", "variations_gen"])
+@pytest.mark.parametrize(
+    ("module", "initializer_name", "model"),
+    [
+        (openai_api, "initialize_openai_client", "gpt-6-sol"),
+        (openrouter_api, "initialize_openrouter_client", OPENROUTER_MODEL),
+    ],
+)
+def test_openai_sdk_reply_must_be_a_json_object(
+    monkeypatch, module, initializer_name, model, generation
+):
+    http_client = httpx2.Client(
+        transport=httpx2.MockTransport(lambda _: httpx2.Response(200, json=[]))
+    )
+    client = OpenAI(api_key="unused", http_client=http_client)
+    monkeypatch.setattr(module, initializer_name, lambda **_: client)
+
+    with pytest.raises(ProviderResponseError, match="not a JSON object"):
+        getattr(module, generation)("write a loop", model, api_key="unused")
 
 
 def _patch_client_constructor(monkeypatch, module, client_path, replacement):

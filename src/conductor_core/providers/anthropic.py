@@ -6,6 +6,7 @@ import logging
 import os
 from collections.abc import Iterable, Mapping
 from contextlib import closing
+from json import JSONDecodeError
 from typing import TYPE_CHECKING, Any, Literal, NoReturn, NotRequired, cast
 
 from pydantic import BaseModel
@@ -33,7 +34,7 @@ from conductor_core.errors import (
     ProviderTimeoutError,
 )
 from conductor_core.provider_types import ProviderMessage
-from conductor_core.providers._output import validate_output
+from conductor_core.providers._output import unreadable_reply_error, validate_output
 from conductor_core.providers._reasoning import _resolve_discrete_effort
 from conductor_core.providers._variations import VariationCollection
 from conductor_core.variations import VariationUsage
@@ -430,6 +431,8 @@ def loop_gen(
             APIError,
         ) as exc:
             _raise_anthropic_error(exc, "stream")
+        except (JSONDecodeError, UnicodeDecodeError) as exc:
+            raise unreadable_reply_error("Anthropic", exc) from exc
         finally:
             completion.close()
     if not output["loop"]:
@@ -532,6 +535,8 @@ def variations_gen(
             APIError,
         ) as exc:
             _raise_anthropic_error(exc, "stream")
+        except (JSONDecodeError, UnicodeDecodeError) as exc:
+            raise unreadable_reply_error("Anthropic", exc) from exc
         finally:
             completion.close()
     if not output["loop"]:

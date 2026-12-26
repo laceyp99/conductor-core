@@ -36,7 +36,16 @@ try:
     from google import genai
     from google.genai import errors as genai_errors
     from google.genai import types
+
+    # The Google SDK passes these through instead of wrapping them.
+    _CONNECTION_ERRORS = (
+        httpx2.NetworkError,
+        httpx2.RemoteProtocolError,
+        httpx2.ProxyError,
+        httpx2.DecodingError,
+    )
 except ImportError:  # pragma: no cover - exercised only in minimal installs
+    _CONNECTION_ERRORS = ()
     genai = None
     genai_errors = None
     httpx2 = None
@@ -61,7 +70,7 @@ def _raise_google_error(exc: Exception, operation: str) -> NoReturn:
     assert httpx2 is not None
     if isinstance(exc, httpx2.TimeoutException):
         error = ProviderTimeoutError("Google", str(exc), operation=operation)
-    elif isinstance(exc, (httpx2.NetworkError, httpx2.RemoteProtocolError)):
+    elif isinstance(exc, _CONNECTION_ERRORS):
         error = ProviderConnectionError("Google", str(exc), operation=operation)
     elif "API_KEY_INVALID" in _google_error_reasons(exc):
         # Google answers a bad or expired key with 400, not 401.
@@ -104,8 +113,7 @@ def initialize_gemini_client(
     except (
         genai_errors.APIError,
         httpx2.TimeoutException,
-        httpx2.NetworkError,
-        httpx2.RemoteProtocolError,
+        *_CONNECTION_ERRORS,
     ) as exc:
         _raise_google_error(exc, "client initialization")
 
@@ -230,8 +238,7 @@ def loop_gen(
         except (
             genai_errors.APIError,
             httpx2.TimeoutException,
-            httpx2.NetworkError,
-            httpx2.RemoteProtocolError,
+            *_CONNECTION_ERRORS,
         ) as exc:
             _raise_google_error(exc, "request")
         except JSONDecodeError as exc:
@@ -314,8 +321,7 @@ def variations_gen(
         except (
             genai_errors.APIError,
             httpx2.TimeoutException,
-            httpx2.NetworkError,
-            httpx2.RemoteProtocolError,
+            *_CONNECTION_ERRORS,
         ) as exc:
             _raise_google_error(exc, "request")
         except JSONDecodeError as exc:

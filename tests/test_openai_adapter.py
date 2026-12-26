@@ -3,6 +3,7 @@ from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
+from openai_fakes import fake_responses
 
 pytest.importorskip("openai")
 
@@ -44,9 +45,7 @@ def test_openai_thinking_selects_supported_effort(
         captured.update(kwargs)
         return response
 
-    fake_client = SimpleNamespace(
-        close=Mock(), responses=SimpleNamespace(parse=fake_parse)
-    )
+    fake_client = SimpleNamespace(close=Mock(), responses=fake_responses(fake_parse))
     monkeypatch.setattr(
         openai_api, "initialize_openai_client", lambda api_key: fake_client
     )
@@ -78,7 +77,7 @@ def test_openai_loop_gen_does_not_write_message_log(monkeypatch, sample_loop):
         ),
     )
     fake_client = SimpleNamespace(
-        close=Mock(), responses=SimpleNamespace(parse=lambda **kwargs: response)
+        close=Mock(), responses=fake_responses(lambda **kwargs: response)
     )
 
     monkeypatch.setattr(
@@ -99,7 +98,7 @@ def test_openai_loop_gen_does_not_write_message_log(monkeypatch, sample_loop):
 def test_openai_loop_gen_returns_null_cost_without_usage(monkeypatch, sample_loop):
     response = SimpleNamespace(output=[], output_parsed=sample_loop, usage=None)
     fake_client = SimpleNamespace(
-        close=Mock(), responses=SimpleNamespace(parse=lambda **kwargs: response)
+        close=Mock(), responses=fake_responses(lambda **kwargs: response)
     )
     monkeypatch.setattr(
         openai_api, "initialize_openai_client", lambda api_key: fake_client
@@ -200,9 +199,7 @@ def test_openai_request_normalizes_rate_limit_error(monkeypatch):
     original = OpenAIRateLimitError("slow down")
     client = SimpleNamespace(
         close=Mock(),
-        responses=SimpleNamespace(
-            parse=lambda **kwargs: (_ for _ in ()).throw(original)
-        ),
+        responses=fake_responses(lambda **kwargs: (_ for _ in ()).throw(original)),
     )
     monkeypatch.setattr(openai_api, "RateLimitError", OpenAIRateLimitError)
     monkeypatch.setattr(openai_api, "initialize_openai_client", lambda **kwargs: client)

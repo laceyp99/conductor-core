@@ -149,7 +149,7 @@ def _generate(
         initialize_openrouter_client(api_key=resolved_api_key, timeout=request_timeout)
     ) as client:
         try:
-            response = client.responses.parse(
+            raw = client.responses.with_raw_response.parse(
                 model=model,
                 instructions=system_prompt,
                 input=prompt,
@@ -158,6 +158,7 @@ def _generate(
                 extra_body=extra_body,
                 **request_params,
             )
+            response = openai_api.read_reply(raw, "OpenRouter")
         except openai_api.APIError as exc:
             _raise_openrouter_error(exc, "request")
         except (JSONDecodeError, UnicodeDecodeError) as exc:

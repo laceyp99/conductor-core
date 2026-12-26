@@ -5,14 +5,15 @@ from __future__ import annotations
 import os
 from contextlib import closing
 from json import JSONDecodeError
-from typing import TYPE_CHECKING, NoReturn, NotRequired, cast
+from typing import TYPE_CHECKING, NoReturn, NotRequired, TypeVar, cast
 
-from pydantic import ValidationError
+from pydantic import BaseModel, ValidationError
 from typing_extensions import TypedDict
 
 if TYPE_CHECKING:
     from openai import OpenAI as OpenAIClient
-    from openai.types.responses import Response
+    from openai._legacy_response import LegacyAPIResponse
+    from openai.types.responses import ParsedResponse, Response
     from openai.types.shared.reasoning_effort import ReasoningEffort
     from openai.types.shared_params.reasoning import Reasoning
 
@@ -65,6 +66,9 @@ except ImportError:  # pragma: no cover - exercised only in minimal installs
     OpenAI = None
 
 
+OutputT = TypeVar("OutputT", bound=BaseModel)
+
+
 class _LoopParseKwargs(TypedDict):
     model: str
     instructions: str
@@ -105,6 +109,19 @@ def _raise_openai_error(
     else:
         error = ProviderRequestError(provider, str(exc), operation=operation)
     raise error from exc
+
+
+def read_reply(
+    raw: LegacyAPIResponse[ParsedResponse[OutputT]], provider: ProviderId
+) -> ParsedResponse[OutputT]:
+    """Parse a successful reply after checking that it is a JSON object.
+
+    The SDK does not check. Given a web page or ``null``, it raises an
+    ``AttributeError`` that looks like a bug in Core.
+    """
+    if not isinstance(raw.http_response.json(), dict):
+        raise ProviderResponseError(provider, "reply is not a JSON object.")
+    return raw.parse()
 
 
 def initialize_openai_client(
@@ -221,7 +238,9 @@ def loop_gen(
         )
     ) as client:
         try:
-            response = client.responses.parse(**request_params)
+            response = read_reply(
+                client.responses.with_raw_response.parse(**request_params), "OpenAI"
+            )
         except (
             AuthenticationError,
             RateLimitError,
@@ -292,7 +311,9 @@ def variations_gen(
         )
     ) as client:
         try:
-            response = client.responses.parse(**request_params)
+            response = read_reply(
+                client.responses.with_raw_response.parse(**request_params), "OpenAI"
+            )
         except (
             AuthenticationError,
             RateLimitError,

@@ -13,6 +13,7 @@ from conductor_core import music
 from conductor_core.errors import (
     ProviderConnectionError,
     ProviderRequestError,
+    ProviderResponseError,
     ProviderTimeoutError,
 )
 from conductor_core.providers import anthropic
@@ -145,6 +146,29 @@ def test_anthropic_normalizes_transport_failures(
     sdk_error = raised.value.__cause__
     assert sdk_error is not None
     assert sdk_error.__cause__ is original
+    assert client.is_closed()
+
+
+@pytest.mark.parametrize("generation", ["loop_gen", "variations_gen"])
+@pytest.mark.parametrize("data", [b"{broken", b'{"type": "\xff"}'])
+def test_anthropic_reports_unreadable_stream_event(monkeypatch, generation, data):
+    response = httpx2.Response(
+        200,
+        content=b'event: ping\ndata: {"type": "ping"}\n\n'
+        b"event: content_block_delta\ndata: " + data + b"\n\n",
+    )
+    client = Anthropic(
+        api_key="unused",
+        http_client=httpx2.Client(transport=httpx2.MockTransport(lambda _: response)),
+    )
+    monkeypatch.setattr(anthropic, "initialize_anthropic_client", lambda **_: client)
+
+    with pytest.raises(ProviderResponseError, match="not readable JSON") as raised:
+        getattr(anthropic, generation)("write music", "claude-sonnet-4-6")
+
+    assert isinstance(
+        raised.value.__cause__, (json.JSONDecodeError, UnicodeDecodeError)
+    )
     assert client.is_closed()
 
 
