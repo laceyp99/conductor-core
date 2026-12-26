@@ -45,15 +45,18 @@ MAX_GENERATIONS: int | None = None
 _T = TypeVar("_T")
 # A delete must not land between checking the original batch and replacing it.
 _MANIFEST_WRITE_GUARD = Lock()
+_FILE_ACCESS_ATTEMPTS = 5
 
 
-def _retry_manifest_access(operation: Callable[[], _T]) -> _T:
+def _retry_file_access(operation: Callable[[], _T]) -> _T:
+    """Retry a briefly locked file, waiting 15 ms in total before raising."""
     # On Windows a concurrent reader can briefly block replacement and vice versa.
-    try:
-        return operation()
-    except PermissionError:
-        time.sleep(0.01)
-        return operation()
+    for attempt in range(_FILE_ACCESS_ATTEMPTS - 1):
+        try:
+            return operation()
+        except PermissionError:
+            time.sleep(0.001 * 2**attempt)
+    return operation()
 
 
 @dataclass(frozen=True)
@@ -151,7 +154,7 @@ class FilesystemArtifactStore:
             _write_variation_manifest(self.artifact_root, updated, replace=True)
 
         with _MANIFEST_WRITE_GUARD:
-            _retry_manifest_access(update)
+            _retry_file_access(update)
 
     def list_variation_history(self) -> "VariationHistoryListResult":
         """Return all valid batches and diagnostics without changing history."""
@@ -535,7 +538,7 @@ def _write_metadata_file(path: str, metadata: GenerationMetadata) -> None:
     """Atomically replace metadata without following an existing destination link."""
     temporary_path = _prepare_metadata_file(path, metadata)
     try:
-        os.replace(temporary_path, path)
+        _retry_file_access(lambda: os.replace(temporary_path, path))
     finally:
         _cleanup_temporary_file(temporary_path)
 
@@ -700,7 +703,7 @@ def _get_variation_history(
 ) -> VariationHistoryLookupResult:
     _validate_batch_id(batch_id)
     try:
-        manifest = _retry_manifest_access(
+        manifest = _retry_file_access(
             lambda: _load_variation_manifest(artifact_root, batch_id)
         )
     except FileNotFoundError:
@@ -758,7 +761,7 @@ def _read_variation_manifest_for_listing(
     VariationHistoryManifest | None, int | None, VariationHistoryDiagnostic | None
 ]:
     try:
-        manifest = _retry_manifest_access(
+        manifest = _retry_file_access(
             lambda: _load_variation_manifest(artifact_root, batch_id)
         )
         if manifest.created_at.utcoffset() is None:
@@ -848,7 +851,7 @@ def _delete_variation_history(artifact_root: str | Path, batch_id: str) -> bool:
     path = _get_variation_manifest_path(artifact_root, batch_id)
     try:
         with _MANIFEST_WRITE_GUARD:
-            _retry_manifest_access(path.unlink)
+            _retry_file_access(path.unlink)
     except FileNotFoundError:
         return False
     except OSError as exc:
@@ -893,16 +896,24 @@ def _stored_audio_name(stored_path: str | None) -> str | None:
     return name
 
 
+def _read_metadata_file(path: str) -> GenerationMetadata:
+    """Validate and parse one metadata file, retrying while it is briefly locked."""
+
+    def read() -> GenerationMetadata:
+        metadata_path = _validate_artifact_file(path, required=True)
+        assert metadata_path is not None
+        with open(metadata_path, encoding="utf-8") as metadata_file:
+            return GenerationMetadata(**json.load(metadata_file))
+
+    return _retry_file_access(read)
+
+
 def _load_generation_metadata(
     artifact_root: str | Path, gen_id: str
 ) -> GenerationMetadata:
     """Load metadata and bind all artifact paths to its validated directory."""
     workspace = _build_workspace(gen_id, artifact_root)
-    metadata_path = _validate_artifact_file(workspace.metadata_path, required=True)
-    assert metadata_path is not None
-
-    with open(metadata_path, encoding="utf-8") as metadata_file:
-        metadata = GenerationMetadata(**json.load(metadata_file))
+    metadata = _read_metadata_file(workspace.metadata_path)
 
     # Legacy timezone-free timestamps represent local time; normalize in memory.
     metadata.timestamp = metadata.timestamp.astimezone(UTC)
@@ -1288,7 +1299,9 @@ class GenerationAudioStage:
         )
         os.replace(staged_audio, audio_path)
         try:
-            os.replace(prepared_metadata, self._workspace.metadata_path)
+            _retry_file_access(
+                lambda: os.replace(prepared_metadata, self._workspace.metadata_path)
+            )
         except OSError as commit_error:
             try:
                 os.unlink(audio_path)
@@ -1487,12 +1500,7 @@ def _load_retention_candidates(artifact_root: str | Path) -> list[_RetentionCand
             continue
 
         try:
-            metadata_path = _validate_artifact_file(
-                workspace.metadata_path, required=True
-            )
-            assert metadata_path is not None
-            with open(metadata_path, encoding="utf-8") as metadata_file:
-                metadata = GenerationMetadata(**json.load(metadata_file))
+            metadata = _read_metadata_file(workspace.metadata_path)
             if metadata.id != gen_id:
                 raise ValueError(
                     f"metadata generation ID {metadata.id!r} does not match "
