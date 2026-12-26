@@ -16,11 +16,12 @@ while its public API is still in initial development.
   connection early, a proxy fails, or a compressed reply is corrupted, instead of
   a raw `httpx2` error.
 - Claude requests now raise `ProviderConnectionError` when the connection drops
-  mid-reply and `ProviderTimeoutError` when the reply stalls, instead of raw
-  `httpx` or `httpx2` errors.
-- Google, Claude, OpenAI, and OpenRouter requests now raise
-  `ProviderResponseError` when a reply is not readable JSON, instead of a raw
-  `JSONDecodeError` or `UnicodeDecodeError`.
+  mid-reply or a compressed reply is corrupted, and `ProviderTimeoutError` when
+  the reply stalls, instead of raw `httpx` or `httpx2` errors.
+- Google, OpenAI, and OpenRouter requests now raise `ProviderResponseError` when
+  a reply is not readable JSON, instead of a raw `JSONDecodeError` or
+  `UnicodeDecodeError`. Claude requests do the same when an event in the streamed
+  reply is not readable JSON.
 - OpenAI and OpenRouter requests now raise `ProviderResponseError` when a
   successful reply is a web page or is not a JSON object, instead of a raw
   `AttributeError`.
