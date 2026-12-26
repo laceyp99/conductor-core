@@ -18,7 +18,8 @@ while its public API is still in initial development.
   mid-reply and `ProviderTimeoutError` when the reply stalls, instead of raw
   `httpx` or `httpx2` errors.
 - Google, OpenAI, and OpenRouter requests now raise `ProviderResponseError` when
-  a reply marked as JSON cannot be read, instead of a raw `JSONDecodeError`.
+  a reply marked as JSON cannot be read, instead of a raw `JSONDecodeError` or
+  `UnicodeDecodeError`.
 
 ### Changed
 

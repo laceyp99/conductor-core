@@ -103,6 +103,7 @@ def test_google_normalizes_transport_errors(
 
 
 @pytest.mark.parametrize("generation", ["loop_gen", "variations_gen"])
+@pytest.mark.parametrize("body", [b"not json", b"{\xff}"], ids=["bad-json", "bad-utf8"])
 @pytest.mark.parametrize(
     ("module", "initializer_name", "provider", "model"),
     [
@@ -117,13 +118,13 @@ def test_google_normalizes_transport_errors(
     ],
 )
 def test_unreadable_json_reply_is_a_response_error(
-    monkeypatch, module, initializer_name, provider, model, generation
+    monkeypatch, module, initializer_name, provider, model, body, generation
 ):
     """Run the real SDKs against a successful reply with a broken JSON body."""
     http_client = httpx2.Client(
         transport=httpx2.MockTransport(
             lambda _: httpx2.Response(
-                200, headers={"content-type": "application/json"}, text="not json"
+                200, headers={"content-type": "application/json"}, content=body
             )
         )
     )
@@ -140,7 +141,9 @@ def test_unreadable_json_reply_is_a_response_error(
         getattr(module, generation)("write a loop", model, api_key="unused")
 
     assert raised.value.provider == provider
-    assert isinstance(raised.value.__cause__, json.JSONDecodeError)
+    assert isinstance(
+        raised.value.__cause__, (json.JSONDecodeError, UnicodeDecodeError)
+    )
 
 
 def _patch_client_constructor(monkeypatch, module, client_path, replacement):

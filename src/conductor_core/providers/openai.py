@@ -230,7 +230,7 @@ def loop_gen(
             APIError,
         ) as exc:
             _raise_openai_error(exc, "request")
-        except JSONDecodeError as exc:
+        except (JSONDecodeError, UnicodeDecodeError) as exc:
             raise unreadable_reply_error("OpenAI", exc) from exc
         except ValidationError as exc:
             # The SDK validates the model's JSON against text_format.
@@ -301,7 +301,7 @@ def variations_gen(
             APIError,
         ) as exc:
             _raise_openai_error(exc, "request")
-        except JSONDecodeError as exc:
+        except (JSONDecodeError, UnicodeDecodeError) as exc:
             raise unreadable_reply_error("OpenAI", exc) from exc
         except ValidationError as exc:
             # The SDK validates the model's JSON against text_format.

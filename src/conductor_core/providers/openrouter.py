@@ -160,7 +160,7 @@ def _generate(
             )
         except openai_api.APIError as exc:
             _raise_openrouter_error(exc, "request")
-        except JSONDecodeError as exc:
+        except (JSONDecodeError, UnicodeDecodeError) as exc:
             raise unreadable_reply_error("OpenRouter", exc) from exc
         except ValidationError as exc:
             # The SDK validates the model's JSON against text_format.

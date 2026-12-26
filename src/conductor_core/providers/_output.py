@@ -33,7 +33,7 @@ def output_error(
 
 
 def unreadable_reply_error(
-    provider: ProviderId, exc: JSONDecodeError
+    provider: ProviderId, exc: JSONDecodeError | UnicodeDecodeError
 ) -> ProviderResponseError:
     """Describe a successful HTTP reply whose body is not readable JSON."""
     return ProviderResponseError(provider, f"reply is not readable JSON: {exc}")
