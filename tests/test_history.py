@@ -973,6 +973,23 @@ def test_delete_reports_files_it_could_not_remove(tmp_path, monkeypatch, caplog)
     assert str(leftover) in caplog.text
 
 
+def test_overlapping_delete_does_not_report_leftover_files(
+    tmp_path, monkeypatch, caplog
+):
+    store = history.FilesystemArtifactStore(tmp_path)
+    finalize_generation(store, "shared", monkeypatch)
+    real_rmtree = shutil.rmtree
+
+    def lose_race(path):
+        real_rmtree(path)
+        raise FileNotFoundError(path)
+
+    monkeypatch.setattr(shutil, "rmtree", lose_race)
+
+    assert store.delete_generation("shared") is True
+    assert "could not remove" not in caplog.text
+
+
 def test_retention_delete_failure_preserves_new_and_locked_generations(
     tmp_path, monkeypatch, caplog
 ):

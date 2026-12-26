@@ -1436,12 +1436,14 @@ def _delete_generation(artifact_root: str | Path, gen_id: str) -> bool:
     try:
         _retry_file_access(lambda: shutil.rmtree(removed_dir))
     except OSError as exc:
-        logger.warning(
-            "Deleted generation %s but could not remove its files from %s: %s",
-            gen_id,
-            removed_dir,
-            exc,
-        )
+        # An overlapping delete of the same generation may have taken the directory.
+        if os.path.lexists(removed_dir):
+            logger.warning(
+                "Deleted generation %s but could not remove its files from %s: %s",
+                gen_id,
+                removed_dir,
+                exc,
+            )
     logger.info("Deleted generation: %s", gen_id)
     return True
 
