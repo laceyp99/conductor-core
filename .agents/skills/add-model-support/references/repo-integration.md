@@ -46,7 +46,8 @@ Offline tests check these fields against the request each adapter builds
 - Set `temperature_supported` to `false` when the API rejects a
   caller-selected temperature; adapters then omit it. Omit the field otherwise.
 - Set `thinking_fixed_temperature` when the provider requires a fixed
-  temperature while thinking is enabled; omit it otherwise.
+  temperature while thinking is enabled; omit it otherwise. No adapter reads
+  this field yet, so using it also requires adapter support.
 
 ### OpenRouter models
 

@@ -54,10 +54,8 @@ def test_openai_reasoning_models_reject_temperature():
             assert model_config["temperature_supported"] is False, model
 
 
-def test_only_anthropic_models_report_fixed_temperature():
+def test_no_bundled_model_reports_fixed_temperature():
     for provider, models in music.get_model_info()["models"].items():
-        if provider == "Anthropic":
-            continue
         for model, model_config in models.items():
             assert model_config.get("thinking_fixed_temperature") is None, (
                 f"{provider}/{model}"

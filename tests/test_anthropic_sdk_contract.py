@@ -1,9 +1,6 @@
 """Check Core's Anthropic requests against the installed SDK without network calls."""
 
-import inspect
 import json
-from types import SimpleNamespace
-from unittest.mock import Mock
 
 import pytest
 
@@ -13,6 +10,7 @@ import httpx2
 from anthropic import Anthropic
 
 from conductor_core import music
+from conductor_core.errors import ProviderConnectionError, ProviderRequestError
 from conductor_core.providers import anthropic
 
 
@@ -21,8 +19,6 @@ from conductor_core.providers import anthropic
 def test_anthropic_generation_requires_completion_and_closes_sdk_resources(
     monkeypatch, sample_loop, generation, stream_end
 ):
-    from conductor_core.errors import ProviderConnectionError
-
     tool_name = (
         "build_MIDI_loop" if generation == "loop_gen" else "build_MIDI_variations"
     )
@@ -125,9 +121,8 @@ def test_haiku_5_5_thinking_controls(use_thinking, effort):
         "tool_choice": {"type": "tool", "name": "build_MIDI_loop"},
     }
 
-    anthropic._apply_thinking_params(request, config, 0.4, use_thinking, effort)
+    anthropic._apply_thinking_params(request, config, use_thinking, effort)
 
-    assert "extra_body" not in request
     if use_thinking:
         assert request["thinking"] == {"type": "adaptive"}
         assert request["output_config"] == {"effort": effort}
@@ -142,39 +137,30 @@ def test_haiku_5_5_thinking_controls(use_thinking, effort):
         assert request["tool_choice"]["type"] == "tool"
 
 
-class _RequestCaptured(Exception):
-    pass
-
-
-@pytest.fixture(scope="module")
-def sdk_signature():
-    with Anthropic(api_key="unused") as sdk_client:
-        return inspect.signature(sdk_client.messages.create)
-
-
-@pytest.mark.parametrize("generation", ["loop", "variations"])
+# The SDK announces model retirements before the API stops accepting them.
+@pytest.mark.filterwarnings("ignore:The model .* is deprecated:DeprecationWarning")
+@pytest.mark.parametrize("generation", ["loop_gen", "variations_gen"])
 @pytest.mark.parametrize("use_thinking", [False, True])
 @pytest.mark.parametrize("model", music.get_model_info()["models"]["Anthropic"])
-def test_anthropic_request_matches_installed_sdk_signature(
-    monkeypatch, sdk_signature, model, use_thinking, generation
+def test_anthropic_request_is_valid_for_the_sdk_api_version(
+    monkeypatch, model, use_thinking, generation
 ):
-    captured = {}
+    requests = []
 
-    def capture_create(**kwargs):
-        sdk_signature.bind(**kwargs)
-        captured.update(kwargs)
-        raise _RequestCaptured
+    def reject(request):
+        requests.append(request)
+        return httpx2.Response(400, json={"error": {"message": "captured"}})
 
-    client = SimpleNamespace(
-        close=Mock(), messages=SimpleNamespace(create=capture_create)
+    client = Anthropic(
+        api_key="unused",
+        http_client=httpx2.Client(transport=httpx2.MockTransport(reject)),
     )
     monkeypatch.setattr(anthropic, "initialize_anthropic_client", lambda **_: client)
-    generate = anthropic.loop_gen if generation == "loop" else anthropic.variations_gen
     model_config = music.get_model_info()["models"]["Anthropic"][model]
     effort_options = model_config.get("effort_options") or []
 
-    with pytest.raises(_RequestCaptured):
-        generate(
+    with pytest.raises(ProviderRequestError, match="captured"):
+        getattr(anthropic, generation)(
             "write a loop",
             model,
             temp=0.4,
@@ -182,11 +168,12 @@ def test_anthropic_request_matches_installed_sdk_signature(
             effort=effort_options[-1] if effort_options else None,
         )
 
-    assert captured["tool_choice"]["disable_parallel_tool_use"] is True
-    client.close.assert_called_once_with()
-    assert "temperature" not in captured
-    if model_config.get("temperature_supported", True):
-        expected = 1.0 if use_thinking else 0.4
-        assert captured["extra_body"] == {"temperature": expected}
-    else:
-        assert "extra_body" not in captured
+    assert client.is_closed()
+    (request,) = requests
+    # A new default API version can remove parameters. Check Core's requests
+    # against its changes before adding it here.
+    assert request.headers["anthropic-version"] in {"2023-06-01", "2026-10-21"}
+    body = json.loads(request.content)
+    assert body["tool_choice"]["disable_parallel_tool_use"] is True
+    # Version 2026-10-21 rejects these on every model.
+    assert not {"temperature", "top_p", "top_k"} & body.keys()

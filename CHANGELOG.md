@@ -8,7 +8,7 @@ while its public API is still in initial development.
 
 ## [Unreleased]
 
-## [0.28.0] - 2026-12-25
+## [0.29.0] - 2026-12-25
 
 ### Added
 
@@ -29,6 +29,39 @@ while its public API is still in initial development.
   silently get `None`.
 - `VariationFailure` requires `code`, and `VariationDiagnostic.code` accepts only
   the three codes above.
+
+## [0.28.1] - 2026-12-25
+
+### Fixed
+
+- Claude Sonnet 4.6, Opus 4.6, Opus 4.5, and Haiku 4.5 no longer receive a
+  `temperature`, which Anthropic's API rejects when called through SDK 2.x.
+
+### Changed
+
+- Core now ignores `temperature` for every Claude model. The four models above
+  use Anthropic's default of `1.0`, so results that relied on a lower value,
+  including Core's default of `0.0`, will vary more between runs. Their
+  metadata reports `temperature_supported: false` and no longer sets
+  `thinking_fixed_temperature`.
+
+## [0.28.0] - 2026-12-25
+
+### Removed
+
+- The `harmonic minor` and `melodic minor` scales. Requests that use them now
+  raise `ValueError`; use `major` or `minor` (natural minor) instead. The
+  packaged prompts described every minor key as natural minor, so these two
+  scales sent the model conflicting instructions. Saved generations that used
+  them still load.
+
+## [0.27.1] - 2026-12-25
+
+### Fixed
+
+- Printing or logging `ProviderCredentials` or `EngineConfig` no longer shows API
+  keys. `ollama_host` stays visible. `dataclasses.asdict()` and direct attribute
+  access still return the keys.
 
 ## [0.27.0] - 2026-12-25
 

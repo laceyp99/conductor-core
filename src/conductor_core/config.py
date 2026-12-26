@@ -35,13 +35,17 @@ def validate_variation_count(count: int = 4) -> int:
 
 @dataclass(frozen=True)
 class ProviderCredentials:
-    """Provider credentials supplied by an app or script."""
+    """Provider credentials supplied by an app or script.
 
-    openai_api_key: str | None = None
-    anthropic_api_key: str | None = None
-    google_api_key: str | None = None
+    API keys are left out of the printed form so logs and notebooks do not leak
+    them. ``dataclasses.asdict()`` and direct attribute access still expose them.
+    """
+
+    openai_api_key: str | None = field(default=None, repr=False)
+    anthropic_api_key: str | None = field(default=None, repr=False)
+    google_api_key: str | None = field(default=None, repr=False)
     ollama_host: str | None = None
-    openrouter_api_key: str | None = None
+    openrouter_api_key: str | None = field(default=None, repr=False)
 
 
 @dataclass(frozen=True)

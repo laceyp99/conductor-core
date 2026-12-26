@@ -79,7 +79,6 @@ class _AnthropicRequest(TypedDict):
     stream: Literal[True]
     thinking: NotRequired[ThinkingConfigParam]
     output_config: NotRequired[OutputConfigParam]
-    extra_body: NotRequired[dict[str, float]]
 
 
 def _validated_effort(
@@ -91,18 +90,15 @@ def _validated_effort(
 
 
 ANTHROPIC_CACHE_CONTROL_MIN_CHARS = 4096
-# Older Claude models require this temperature whenever thinking is enabled.
-ANTHROPIC_THINKING_TEMPERATURE = 1.0
 
 
 def _apply_thinking_params(
     api_params: _AnthropicRequest,
     model_config: utils.ModelConfig,
-    temp: float,
     use_thinking: bool,
     effort: str | None,
 ) -> None:
-    """Add thinking, effort, tool-choice, and temperature settings to a request.
+    """Add thinking, effort, and tool-choice settings to a request.
 
     Thinking is only enabled when requested, except on models whose thinking
     is always on; those can only lower effort. Forced tool choice is
@@ -137,12 +133,6 @@ def _apply_thinking_params(
 
     if thinking_enabled:
         api_params["tool_choice"] = {"type": "auto", "disable_parallel_tool_use": True}
-    if model_config.get("temperature_supported", True):
-        # SDK 1.x removed the temperature keyword, but older models still
-        # accept it in the API request body. extra_body works in both SDK lines.
-        api_params["extra_body"] = {
-            "temperature": ANTHROPIC_THINKING_TEMPERATURE if thinking_enabled else temp
-        }
 
 
 def _raise_anthropic_error(exc: Exception, operation: str) -> NoReturn:
@@ -411,7 +401,7 @@ def loop_gen(
         },
         "stream": True,
     }
-    _apply_thinking_params(api_params, model_config, temp, use_thinking, effort)
+    _apply_thinking_params(api_params, model_config, use_thinking, effort)
 
     with closing(
         initialize_anthropic_client(
@@ -505,7 +495,7 @@ def variations_gen(
         },
         "stream": True,
     }
-    _apply_thinking_params(api_params, model_config, temp, use_thinking, effort)
+    _apply_thinking_params(api_params, model_config, use_thinking, effort)
     if api_params["tool_choice"]["type"] == "auto":
         # The shared prompt asks for a JSON object, which Claude can write as
         # text when the tool is not forced.
