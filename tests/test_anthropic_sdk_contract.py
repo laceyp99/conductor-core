@@ -74,6 +74,8 @@ def test_anthropic_generation_requires_completion_and_closes_sdk_resources(
 
     class ResponseBody(httpx2.SyncByteStream):
         def __iter__(self):
+            # An event without a type must not discard a complete reply.
+            yield b"event: extra\ndata: {}\n\n"
             for event in events:
                 yield f"event: {event['type']}\ndata: {json.dumps(event)}\n\n".encode()
 
@@ -155,9 +157,8 @@ def test_anthropic_normalizes_transport_failures(
     [
         (b"{broken", "not readable JSON", json.JSONDecodeError),
         (b'{"type": "\xff"}', "not readable JSON", UnicodeDecodeError),
-        (b"null", "without a type", type(None)),
-        (b"[]", "without a type", type(None)),
-        (b"{}", "without a type", type(None)),
+        (b"null", "not a JSON object", type(None)),
+        (b"[]", "not a JSON object", type(None)),
     ],
 )
 def test_anthropic_reports_unusable_stream_event(

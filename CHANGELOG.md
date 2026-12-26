@@ -21,7 +21,7 @@ while its public API is still in initial development.
 - Google, OpenAI, and OpenRouter requests now raise `ProviderResponseError` when
   a reply is not readable JSON, instead of a raw `JSONDecodeError` or
   `UnicodeDecodeError`. Claude requests do the same when an event in the streamed
-  reply is not readable JSON or has no type.
+  reply is not readable JSON or is not a JSON object.
 - OpenAI and OpenRouter requests now raise `ProviderResponseError` when a
   successful reply is a web page, is not a JSON object, or has no output, instead
   of a raw `AttributeError` or `TypeError`.
