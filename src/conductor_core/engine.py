@@ -28,6 +28,7 @@ from conductor_core.storage import (
     GenerationWorkspace,
 )
 from conductor_core.variations import (
+    UnsavedLoopCode,
     VariationBatchMetadata,
     VariationBatchResult,
     VariationDiagnostic,
@@ -132,9 +133,7 @@ class LoopGenerationEngine:
             system_prompt=system_prompt,
         )
 
-        def failure(
-            code: Literal["midi_failed", "save_failed"], error: Exception
-        ) -> GenerationFailure:
+        def failure(code: UnsavedLoopCode, error: Exception) -> GenerationFailure:
             return GenerationFailure(
                 code=code,
                 error=error,
@@ -208,6 +207,9 @@ class LoopGenerationEngine:
         variation. A variation that cannot be saved is returned in ``failures``
         and does not stop the others. If batch history cannot be saved, nothing
         is written and every variation is returned in ``failures``.
+
+        If the provider returns fewer variations than requested, all of them are
+        saved. If it returns more, only the first ``request.count`` are.
         """
         batch_id = uuid4().hex
         self._emit(
@@ -264,16 +266,20 @@ class LoopGenerationEngine:
                 cost=provider_result.cost,
             )
 
+            diagnostics = []
             if received_count != request.count:
+                message = (
+                    f"Provider returned {received_count} variations; "
+                    f"expected {request.count}."
+                )
+                if received_count > request.count:
+                    message += f" Kept the first {request.count}."
+                diagnostics.append(
+                    VariationDiagnostic(code="wrong_count", message=message)
+                )
+            if not received_count:
                 result = VariationBatchResult(
-                    metadata=metadata,
-                    diagnostic=VariationDiagnostic(
-                        code="wrong_count",
-                        message=(
-                            f"Provider returned {received_count} variations; "
-                            f"expected {request.count}."
-                        ),
-                    ),
+                    metadata=metadata, diagnostics=tuple(diagnostics)
                 )
                 self._emit(
                     progress_callback,
@@ -284,27 +290,35 @@ class LoopGenerationEngine:
                 )
                 return result
 
+            loops = provider_result.variations[: request.count]
             items, failures = self._persist_variations(
-                provider_result.variations,
+                loops,
                 request,
                 metadata,
                 progress_callback,
             )
             if request.render_audio and items:
                 items = self._render_variations(items, request.soundfont_path)
-            diagnostic = None
-            message = "Variation batch complete."
-            if failures:
-                message = (
-                    f"{len(failures)} of {request.count} variations could not be saved."
-                )
-                diagnostic = VariationDiagnostic(code="save_failed", message=message)
+            unsaved_codes = [failure.code for failure in failures]
+            reasons: tuple[tuple[UnsavedLoopCode, str], ...] = (
+                ("midi_failed", "converted to MIDI"),
+                ("save_failed", "saved"),
+            )
+            for code, action in reasons:
+                if unsaved := unsaved_codes.count(code):
+                    message = (
+                        f"{unsaved} of {len(loops)} variations could not be {action}."
+                    )
+                    diagnostics.append(VariationDiagnostic(code=code, message=message))
             result = VariationBatchResult(
                 metadata=metadata,
                 items=tuple(items),
                 failures=tuple(failures),
-                diagnostic=diagnostic,
+                diagnostics=tuple(diagnostics),
             )
+            message = "Variation batch complete."
+            if result.status != "complete":
+                message = " ".join(diagnostic.message for diagnostic in diagnostics)
             self._emit(
                 progress_callback,
                 "variations",
@@ -356,7 +370,9 @@ class LoopGenerationEngine:
                     f"Batch history could not be saved: {type(exc).__name__}: {exc}"
                 )
                 return [], [
-                    VariationFailure(index=index, loop=loop, message=message)
+                    VariationFailure(
+                        index=index, code="save_failed", loop=loop, message=message
+                    )
                     for index, loop in enumerate(loops)
                 ]
 
@@ -383,14 +399,16 @@ class LoopGenerationEngine:
                 self._emit(
                     progress_callback,
                     "variations",
-                    f"Persisting variation {index + 1} of {request.count}...",
+                    f"Persisting variation {index + 1} of {len(loops)}...",
                     batch_id=metadata.batch_id,
                     variation_index=index,
                     status="persisting",
                 )
+                code: UnsavedLoopCode = "midi_failed"
                 try:
                     midi = MidiFile()
                     midi_warnings = tuple(loop_to_midi(midi, loop))
+                    code = "save_failed"
                     midi.save(workspace.midi_path)
                     generation = self.store.finalize_generation(
                         workspace=workspace,
@@ -417,13 +435,15 @@ class LoopGenerationEngine:
                     )
                     message = f"{type(exc).__name__}: {exc}"
                     failures.append(
-                        VariationFailure(index=index, loop=loop, message=message)
+                        VariationFailure(
+                            index=index, code=code, loop=loop, message=message
+                        )
                     )
                     record_outcome(workspace.id, "failed")
                     self._emit(
                         progress_callback,
                         "variations",
-                        f"Could not save variation {index + 1} of {request.count}.",
+                        f"Could not save variation {index + 1} of {len(loops)}.",
                         message,
                         batch_id=metadata.batch_id,
                         variation_index=index,
@@ -442,7 +462,7 @@ class LoopGenerationEngine:
                 self._emit(
                     progress_callback,
                     "variations",
-                    f"Completed variation {index + 1} of {request.count}.",
+                    f"Completed variation {index + 1} of {len(loops)}.",
                     batch_id=metadata.batch_id,
                     variation_index=index,
                     status="complete",

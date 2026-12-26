@@ -88,8 +88,8 @@ def main(
         "Estimated provider cost: "
         f"{result.metadata.cost if result.metadata.cost is not None else 'unavailable'}"
     )
-    if result.diagnostic is not None:
-        print(f"Diagnostic: {result.diagnostic.code}: {result.diagnostic.message}")
+    for diagnostic in result.diagnostics:
+        print(f"Diagnostic: {diagnostic.code}: {diagnostic.message}")
 
     for item in result.items:
         print(f"\nVariation {item.index + 1}")
@@ -102,7 +102,9 @@ def main(
                 print(f"- {warning}")
 
     for failure in result.failures:
-        print(f"\nVariation {failure.index + 1} was not saved: {failure.message}")
+        print(
+            f"\nVariation {failure.index + 1} was not saved ({failure.code}): {failure.message}"
+        )
         # Storage may be failing, so print the only copy instead of writing a file.
         print(failure.loop.model_dump_json())
 
@@ -110,8 +112,9 @@ def main(
 
 
 if __name__ == "__main__":
-    from generate_midi import add_render_audio_argument
+    from generate_midi import add_render_audio_argument, escape_unprintable_output
 
+    escape_unprintable_output()
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("model", nargs="?", default=MODEL, help="Provider model ID")
     parser.add_argument(

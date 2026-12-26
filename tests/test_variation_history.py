@@ -393,8 +393,10 @@ def test_save_preserves_missing_ids_and_rejects_duplicate_wrong_count_and_unsafe
         store.save_variation_history(_metadata(), [first.id, first.id])
     with pytest.raises(ValueError, match="count must match"):
         store.save_variation_history(
-            {**_metadata(), "requested_count": 3}, [first.id, second.id]
+            {**_metadata(), "received_count": 1}, [first.id, second.id]
         )
+    with pytest.raises(ValueError, match="count must match"):
+        store.save_variation_history({**_metadata(), "received_count": 0}, [])
     with pytest.raises(ValueError, match="path component"):
         store.get_variation_history("../escape")
 

@@ -263,25 +263,108 @@ def test_variation_prompt_selection_and_recorded_version(
     assert result.metadata.prompt_version == expected_version
 
 
-def test_wrong_count_returns_failure_without_artifacts_or_manifest(
+def test_empty_response_returns_failure_without_artifacts_or_manifest(
     monkeypatch, tmp_path, sample_loop
 ):
     events = []
-    monkeypatch.setattr(
-        engine_module.routing,
-        "generate_variations",
-        lambda **kwargs: provider_result((sample_loop,)),
-    )
-    engine = LoopGenerationEngine(
-        EngineConfig.from_defaults(artifact_root=tmp_path / "generations")
-    )
+    engine = variation_engine(monkeypatch, tmp_path, sample_loop, 0)
     result = engine.generate_variations(request(), progress_callback=events.append)
     assert result.status == "failed"
-    assert result.diagnostic is not None
-    assert result.diagnostic.code == "wrong_count"
+    assert [diagnostic.code for diagnostic in result.diagnostics] == ["wrong_count"]
     assert result.items == ()
     assert [event.status for event in events] == ["started", "failed"]
     assert not (tmp_path / "generations").exists()
+
+
+@pytest.mark.parametrize(
+    ("received", "status", "message"),
+    [
+        (3, "partial", "Provider returned 3 variations; expected 4."),
+        (
+            5,
+            "complete",
+            "Provider returned 5 variations; expected 4. Kept the first 4.",
+        ),
+    ],
+)
+def test_wrong_count_saves_returned_variations_up_to_requested_count(
+    monkeypatch, tmp_path, loop_factory, note_factory, received, status, message
+):
+    loops = [
+        loop_factory(bars=[[note_factory(octave=octave)], [], [], []])
+        for octave in range(1, received + 1)
+    ]
+    monkeypatch.setattr(
+        engine_module.routing,
+        "generate_variations",
+        lambda **kwargs: provider_result(loops),
+    )
+    engine = LoopGenerationEngine(EngineConfig(artifact_root=tmp_path / "generations"))
+    events = []
+
+    result = engine.generate_variations(
+        request(count=4), progress_callback=events.append
+    )
+
+    kept = min(received, 4)
+    assert result.status == status
+    assert [item.index for item in result.items] == list(range(kept))
+    assert [item.loop for item in result.items] == loops[:kept]
+    assert result.failures == ()
+    assert [(d.code, d.message) for d in result.diagnostics] == [
+        ("wrong_count", message)
+    ]
+    assert events[-1].status == status
+    assert events[-2].message == f"Completed variation {kept} of {kept}."
+
+    assert len(engine.store.load_history()) == kept
+    record = engine.store.get_variation_history(result.metadata.batch_id).record
+    assert record is not None
+    manifest = record.manifest
+    assert (manifest.requested_count, manifest.received_count) == (4, received)
+    assert manifest.messages == ({"role": "user", "content": "shared"},)
+    assert manifest.usage is not None
+    assert manifest.usage.total_tokens == 30
+    assert manifest.cost == 0.5
+    saved_ids = tuple(item.generation.id for item in result.items)
+    assert manifest.generation_ids == saved_ids
+    assert record.save_outcomes == dict.fromkeys(saved_ids, "saved")
+
+
+def test_short_batch_reports_missing_unconverted_and_unsaved_variations(
+    monkeypatch, tmp_path, sample_loop
+):
+    engine = variation_engine(monkeypatch, tmp_path, sample_loop, 3)
+    monkeypatch.setattr(
+        engine_module,
+        "loop_to_midi",
+        fail_calls(engine_module.loop_to_midi, {1}, ValueError("bad loop")),
+    )
+    # The unconverted loop never reaches finalization, so this is the second loop.
+    monkeypatch.setattr(
+        engine.store,
+        "finalize_generation",
+        fail_calls(engine.store.finalize_generation, {1}, OSError("disk full")),
+    )
+    events = []
+
+    result = engine.generate_variations(
+        request(count=4), progress_callback=events.append
+    )
+
+    assert result.status == "partial"
+    assert [item.index for item in result.items] == [2]
+    assert [(f.index, f.code, f.message) for f in result.failures] == [
+        (0, "midi_failed", "ValueError: bad loop"),
+        (1, "save_failed", "OSError: disk full"),
+    ]
+    assert [(d.code, d.message) for d in result.diagnostics] == [
+        ("wrong_count", "Provider returned 3 variations; expected 4."),
+        ("midi_failed", "1 of 3 variations could not be converted to MIDI."),
+        ("save_failed", "1 of 3 variations could not be saved."),
+    ]
+    assert events[-1].status == "partial"
+    assert all(d.message in events[-1].message for d in result.diagnostics)
 
 
 def test_collection_validation_error_creates_no_artifacts(monkeypatch, tmp_path):
@@ -514,13 +597,22 @@ def fail_calls(function, failing, error):
     return wrapper
 
 
-@pytest.mark.parametrize("step", ["midi", "finalize"])
+@pytest.mark.parametrize(
+    ("step", "code"),
+    [("convert", "midi_failed"), ("write", "save_failed"), ("finalize", "save_failed")],
+)
 def test_one_unsaved_variation_returns_partial_batch_with_shared_history(
-    monkeypatch, tmp_path, sample_loop, step
+    monkeypatch, tmp_path, sample_loop, step, code
 ):
     engine = variation_engine(monkeypatch, tmp_path, sample_loop, 3)
     error = OSError("file locked")
-    if step == "midi":
+    if step == "write":
+        monkeypatch.setattr(
+            engine_module.MidiFile,
+            "save",
+            fail_calls(engine_module.MidiFile.save, {2}, error),
+        )
+    elif step == "convert":
         monkeypatch.setattr(
             engine_module,
             "loop_to_midi",
@@ -545,7 +637,8 @@ def test_one_unsaved_variation_returns_partial_batch_with_shared_history(
     (failure,) = result.failures
     assert (failure.index, failure.loop) == (1, sample_loop)
     assert failure.message == "OSError: file locked"
-    assert result.diagnostic.code == "save_failed"
+    assert failure.code == code
+    assert [diagnostic.code for diagnostic in result.diagnostics] == [code]
     assert render.call_count == 2
     assert [(event.variation_index, event.status) for event in events] == [
         (None, "started"),

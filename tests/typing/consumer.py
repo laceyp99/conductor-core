@@ -14,6 +14,7 @@ from conductor_core import (
     ProgressEvent,
     ProviderId,
     VariationBatchResult,
+    VariationDiagnostic,
     VariationGenerationRequest,
     VariationHistoryListResult,
     VariationHistoryLookupResult,
@@ -65,6 +66,7 @@ def consume(root: Path) -> None:
     )
     assert_type(variations, VariationBatchResult)
     assert_type(variations.items[0].loop, Loop)
+    assert_type(variations.diagnostics, tuple[VariationDiagnostic, ...])
     assert_type(variations.metadata.messages[0]["content"], str)
     assert_type(
         store.get_variation_history(variations.metadata.batch_id),

@@ -11,7 +11,8 @@ to low. Importing this module does not make a provider call.
 """
 
 import argparse
-import json
+import io
+import sys
 
 from conductor_core import EngineConfig, GenerationRequest, LoopGenerationEngine
 
@@ -61,14 +62,15 @@ def add_render_audio_argument(parser, *, default=RENDER_AUDIO):
     )
 
 
+def escape_unprintable_output():
+    """Escape characters stdout cannot encode, such as F♯ in piped Windows output."""
+    if isinstance(sys.stdout, io.TextIOWrapper):
+        sys.stdout.reconfigure(errors="backslashreplace")
+
+
 def format_cost(cost):
     """Format a provider cost for display."""
     return f"${cost:.6f}" if cost is not None else "unavailable"
-
-
-def format_loop(loop):
-    """Format a loop as ASCII JSON, which prints on any console encoding."""
-    return json.dumps(loop.model_dump(mode="json"))
 
 
 def main(
@@ -101,7 +103,7 @@ def main(
     if result.status == "failed":
         print(f"\nEstimated provider cost: {format_cost(result.cost)}")
         # Storage may be failing, so print the only copy instead of writing a file.
-        print(format_loop(result.loop))
+        print(result.loop.model_dump_json())
         raise SystemExit(f"Generation not saved ({result.code}): {result.error}")
 
     print("\nGeneration complete")
@@ -119,6 +121,7 @@ def main(
 
 
 if __name__ == "__main__":
+    escape_unprintable_output()
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("model", nargs="?", default=MODEL, help="Provider model ID")
     parser.add_argument(
