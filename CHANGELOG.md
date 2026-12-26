@@ -20,7 +20,8 @@ while its public API is still in initial development.
 - On Windows, deleting a generation while one of its files is open no longer
   removes only some of its files. `delete_generation()` returns `False` and leaves
   the generation complete. If Core removes a generation from history but cannot
-  delete its files, it returns `True` and logs a warning with their location.
+  delete its files, it returns `True`, logs a warning with their location, and
+  tries again on the next delete.
 - With `max_generations` set, parallel saves to the same folder no longer report
   `save_failed` for a loop that was saved. This happened when two saves removed
   the same old generation at once. Core now logs a warning instead.

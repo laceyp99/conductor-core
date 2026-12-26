@@ -46,6 +46,8 @@ _T = TypeVar("_T")
 # A delete must not land between checking the original batch and replacing it.
 _MANIFEST_WRITE_GUARD = Lock()
 _FILE_ACCESS_ATTEMPTS = 5
+# Match the full name so cleanup never removes a caller's similarly named directory.
+_DELETING_DIRECTORY = re.compile(r"\.deleting-[0-9a-f]{8}")
 
 
 def _retry_file_access(operation: Callable[[], _T]) -> _T:
@@ -1415,8 +1417,25 @@ def delete_generation(gen_id: str) -> bool:
     return _delete_generation(_resolve_artifact_root(), gen_id)
 
 
+def _remove_leftover_directories(root: str) -> None:
+    """Remove files that earlier deletes could not; those deletes already warned."""
+    try:
+        names = os.listdir(root)
+    except OSError:
+        return
+    for name in names:
+        if _DELETING_DIRECTORY.fullmatch(name):
+            shutil.rmtree(os.path.join(root, name), ignore_errors=True)
+
+
 def _delete_generation(artifact_root: str | Path, gen_id: str) -> bool:
-    """Delete a generation from an explicit artifact root."""
+    """Clear earlier leftovers, then delete a generation from an explicit root."""
+    _remove_leftover_directories(_resolve_artifact_root(artifact_root))
+    return _remove_generation(artifact_root, gen_id)
+
+
+def _remove_generation(artifact_root: str | Path, gen_id: str) -> bool:
+    """Delete one generation. Bulk callers clear leftovers once, not per item."""
     gen_dir = _get_generation_dir(gen_id, artifact_root)
 
     if not os.path.isdir(gen_dir):
@@ -1435,15 +1454,17 @@ def _delete_generation(artifact_root: str | Path, gen_id: str) -> bool:
 
     try:
         _retry_file_access(lambda: shutil.rmtree(removed_dir))
+    except FileNotFoundError:
+        # Another delete is already removing these files.
+        pass
     except OSError as exc:
-        # An overlapping delete of the same generation may have taken the directory.
-        if os.path.lexists(removed_dir):
-            logger.warning(
-                "Deleted generation %s but could not remove its files from %s: %s",
-                gen_id,
-                removed_dir,
-                exc,
-            )
+        logger.warning(
+            "Deleted generation %s but could not remove its files from %s; "
+            "a later delete will try again: %s",
+            gen_id,
+            removed_dir,
+            exc,
+        )
     logger.info("Deleted generation: %s", gen_id)
     return True
 
@@ -1471,13 +1492,14 @@ def _enforce_limit(
         key=lambda generation: generation.gen_id in protected, reverse=True
     )
     generations_to_delete = generations[max_generations:]
+    _remove_leftover_directories(root)
 
     for gen in generations_to_delete:
         logger.info("Removing old generation %s to enforce limit", gen.gen_id)
         # The new generation is already saved, so a failed removal must not fail it.
         # A parallel save removing the same generation can make its path check fail.
         try:
-            _delete_generation(root, gen.gen_id)
+            _remove_generation(root, gen.gen_id)
         except ValueError as exc:
             logger.warning("Could not remove old generation %s: %s", gen.gen_id, exc)
 
@@ -1573,11 +1595,13 @@ def clear_history() -> int:
     Returns:
         int: Number of generations deleted.
     """
-    generations = load_history()
+    root = _resolve_artifact_root()
+    generations = _load_history(root)
     count = 0
 
+    _remove_leftover_directories(root)
     for gen in generations:
-        if delete_generation(gen.id):
+        if _remove_generation(root, gen.id):
             count += 1
 
     return count

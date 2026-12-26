@@ -973,6 +973,26 @@ def test_delete_reports_files_it_could_not_remove(tmp_path, monkeypatch, caplog)
     assert str(leftover) in caplog.text
 
 
+def test_delete_clears_files_left_by_earlier_delete(tmp_path, monkeypatch):
+    store = history.FilesystemArtifactStore(tmp_path)
+    finalize_generation(store, "first", monkeypatch)
+    finalize_generation(store, "second", monkeypatch)
+    unrelated = tmp_path / ".deleting-notes"
+    unrelated.mkdir()
+
+    def deny(path):
+        raise PermissionError("file locked")
+
+    with monkeypatch.context() as locked:
+        locked.setattr(history.time, "sleep", lambda seconds: None)
+        locked.setattr(shutil, "rmtree", deny)
+        store.delete_generation("first")
+    assert len(list(tmp_path.glob(".deleting-*"))) == 2
+
+    assert store.delete_generation("second") is True
+    assert list(tmp_path.iterdir()) == [unrelated]
+
+
 def test_overlapping_delete_does_not_report_leftover_files(
     tmp_path, monkeypatch, caplog
 ):
