@@ -4,6 +4,7 @@ from types import SimpleNamespace
 from unittest.mock import Mock, create_autospec
 
 import pytest
+from openai_fakes import raw_reply
 
 from conductor_core.errors import ProviderTimeoutError
 from conductor_core.providers import anthropic, google, openai
@@ -48,8 +49,10 @@ def test_generation_closes_owned_client(
     if sdk_name == "openai":
         adapter, initialize, model = openai, "initialize_openai_client", "gpt-4.1"
         client = sdk.OpenAI(api_key="unused")
-        resource, method = client.responses, "parse"
-        response = SimpleNamespace(output_parsed=payload, output=[], usage=None)
+        resource, method = client.responses.with_raw_response, "parse"
+        response = raw_reply(
+            SimpleNamespace(output_parsed=payload, output=[], usage=None)
+        )
         timeout = sdk.APITimeoutError(request=request)
     elif sdk_name == "google.genai":
         adapter, initialize, model = (

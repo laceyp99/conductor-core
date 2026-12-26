@@ -10,6 +10,7 @@ from __future__ import annotations
 import os
 from collections.abc import Mapping
 from contextlib import closing
+from json import JSONDecodeError
 from typing import TYPE_CHECKING, Any, NoReturn, TypeVar
 
 from pydantic import BaseModel, ValidationError
@@ -27,7 +28,11 @@ from conductor_core.errors import (
 from conductor_core.music import ModelConfig
 from conductor_core.provider_types import ProviderMessage
 from conductor_core.providers import openai as openai_api
-from conductor_core.providers._output import output_error, validate_output
+from conductor_core.providers._output import (
+    output_error,
+    unreadable_reply_error,
+    validate_output,
+)
 from conductor_core.providers._reasoning import _resolve_discrete_effort
 from conductor_core.providers._variations import VariationCollection
 from conductor_core.variations import VariationUsage
@@ -144,7 +149,7 @@ def _generate(
         initialize_openrouter_client(api_key=resolved_api_key, timeout=request_timeout)
     ) as client:
         try:
-            response = client.responses.parse(
+            raw = client.responses.with_raw_response.parse(
                 model=model,
                 instructions=system_prompt,
                 input=prompt,
@@ -153,8 +158,11 @@ def _generate(
                 extra_body=extra_body,
                 **request_params,
             )
+            response = openai_api.read_reply(raw, "OpenRouter")
         except openai_api.APIError as exc:
             _raise_openrouter_error(exc, "request")
+        except (JSONDecodeError, UnicodeDecodeError) as exc:
+            raise unreadable_reply_error("OpenRouter", exc) from exc
         except ValidationError as exc:
             # The SDK validates the model's JSON against text_format.
             raise output_error("OpenRouter", output_type, exc) from exc

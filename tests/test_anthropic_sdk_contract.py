@@ -10,7 +10,12 @@ import httpx2
 from anthropic import Anthropic
 
 from conductor_core import music
-from conductor_core.errors import ProviderConnectionError, ProviderRequestError
+from conductor_core.errors import (
+    ProviderConnectionError,
+    ProviderRequestError,
+    ProviderResponseError,
+    ProviderTimeoutError,
+)
 from conductor_core.providers import anthropic
 
 
@@ -69,6 +74,8 @@ def test_anthropic_generation_requires_completion_and_closes_sdk_resources(
 
     class ResponseBody(httpx2.SyncByteStream):
         def __iter__(self):
+            # An event without a type must not discard a complete reply.
+            yield b"event: extra\ndata: {}\n\n"
             for event in events:
                 yield f"event: {event['type']}\ndata: {json.dumps(event)}\n\n".encode()
 
@@ -100,6 +107,79 @@ def test_anthropic_generation_requires_completion_and_closes_sdk_resources(
         assert client.is_closed()
     finally:
         client.close()
+
+
+@pytest.mark.parametrize("generation", ["loop_gen", "variations_gen"])
+@pytest.mark.parametrize("operation", ["request", "stream"])
+@pytest.mark.parametrize(
+    ("original", "expected"),
+    [
+        (httpx2.RemoteProtocolError("connection closed"), ProviderConnectionError),
+        (httpx2.ReadError("connection reset"), ProviderConnectionError),
+        (httpx2.ReadTimeout("stalled"), ProviderTimeoutError),
+    ],
+)
+def test_anthropic_normalizes_transport_failures(
+    monkeypatch, generation, operation, original, expected
+):
+    class FailingBody(httpx2.SyncByteStream):
+        def __iter__(self):
+            yield b'event: ping\ndata: {"type": "ping"}\n\n'
+            raise original
+
+    def respond(_):
+        if operation == "request":
+            raise original
+        return httpx2.Response(200, stream=FailingBody())
+
+    client = Anthropic(
+        api_key="unused",
+        max_retries=0,
+        http_client=httpx2.Client(transport=httpx2.MockTransport(respond)),
+    )
+    monkeypatch.setattr(anthropic, "initialize_anthropic_client", lambda **_: client)
+
+    with pytest.raises(expected) as raised:
+        getattr(anthropic, generation)("write music", "claude-sonnet-4-6")
+
+    assert type(raised.value) is expected
+    assert raised.value.operation == operation
+    # The SDK wraps the transport error, and Core wraps the SDK error.
+    sdk_error = raised.value.__cause__
+    assert sdk_error is not None
+    assert sdk_error.__cause__ is original
+    assert client.is_closed()
+
+
+@pytest.mark.parametrize("generation", ["loop_gen", "variations_gen"])
+@pytest.mark.parametrize(
+    ("data", "message", "cause"),
+    [
+        (b"{broken", "not readable JSON", json.JSONDecodeError),
+        (b'{"type": "\xff"}', "not readable JSON", UnicodeDecodeError),
+        (b"null", "not a JSON object", type(None)),
+        (b"[]", "not a JSON object", type(None)),
+    ],
+)
+def test_anthropic_reports_unusable_stream_event(
+    monkeypatch, generation, data, message, cause
+):
+    response = httpx2.Response(
+        200,
+        content=b'event: ping\ndata: {"type": "ping"}\n\n'
+        b"event: content_block_delta\ndata: " + data + b"\n\n",
+    )
+    client = Anthropic(
+        api_key="unused",
+        http_client=httpx2.Client(transport=httpx2.MockTransport(lambda _: response)),
+    )
+    monkeypatch.setattr(anthropic, "initialize_anthropic_client", lambda **_: client)
+
+    with pytest.raises(ProviderResponseError, match=message) as raised:
+        getattr(anthropic, generation)("write music", "claude-sonnet-4-6")
+
+    assert isinstance(raised.value.__cause__, cause)
+    assert client.is_closed()
 
 
 def test_anthropic_rejects_unknown_reasoning_effort():
@@ -171,8 +251,8 @@ def test_anthropic_request_is_valid_for_the_sdk_api_version(
     assert client.is_closed()
     (request,) = requests
     # A new default API version can remove parameters. Check Core's requests
-    # against its changes before adding it here.
-    assert request.headers["anthropic-version"] in {"2023-06-01", "2026-10-21"}
+    # against its changes before updating it here.
+    assert request.headers["anthropic-version"] == "2026-10-21"
     body = json.loads(request.content)
     assert body["tool_choice"]["disable_parallel_tool_use"] is True
     # Version 2026-10-21 rejects these on every model.
