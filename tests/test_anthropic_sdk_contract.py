@@ -150,8 +150,19 @@ def test_anthropic_normalizes_transport_failures(
 
 
 @pytest.mark.parametrize("generation", ["loop_gen", "variations_gen"])
-@pytest.mark.parametrize("data", [b"{broken", b'{"type": "\xff"}'])
-def test_anthropic_reports_unreadable_stream_event(monkeypatch, generation, data):
+@pytest.mark.parametrize(
+    ("data", "message", "cause"),
+    [
+        (b"{broken", "not readable JSON", json.JSONDecodeError),
+        (b'{"type": "\xff"}', "not readable JSON", UnicodeDecodeError),
+        (b"null", "without a type", type(None)),
+        (b"[]", "without a type", type(None)),
+        (b"{}", "without a type", type(None)),
+    ],
+)
+def test_anthropic_reports_unusable_stream_event(
+    monkeypatch, generation, data, message, cause
+):
     response = httpx2.Response(
         200,
         content=b'event: ping\ndata: {"type": "ping"}\n\n'
@@ -163,12 +174,10 @@ def test_anthropic_reports_unreadable_stream_event(monkeypatch, generation, data
     )
     monkeypatch.setattr(anthropic, "initialize_anthropic_client", lambda **_: client)
 
-    with pytest.raises(ProviderResponseError, match="not readable JSON") as raised:
+    with pytest.raises(ProviderResponseError, match=message) as raised:
         getattr(anthropic, generation)("write music", "claude-sonnet-4-6")
 
-    assert isinstance(
-        raised.value.__cause__, (json.JSONDecodeError, UnicodeDecodeError)
-    )
+    assert isinstance(raised.value.__cause__, cause)
     assert client.is_closed()
 
 

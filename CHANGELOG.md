@@ -13,24 +13,27 @@ while its public API is still in initial development.
 ### Fixed
 
 - Google requests now raise `ProviderConnectionError` when the server closes the
-  connection early, a proxy fails, or a compressed reply is corrupted, instead of
-  a raw `httpx2` error.
+  connection early, a proxy fails, a compressed reply is corrupted, or redirects
+  never end, instead of a raw `httpx2` error.
 - Claude requests now raise `ProviderConnectionError` when the connection drops
   mid-reply or a compressed reply is corrupted, and `ProviderTimeoutError` when
   the reply stalls, instead of raw `httpx` or `httpx2` errors.
 - Google, OpenAI, and OpenRouter requests now raise `ProviderResponseError` when
   a reply is not readable JSON, instead of a raw `JSONDecodeError` or
   `UnicodeDecodeError`. Claude requests do the same when an event in the streamed
-  reply is not readable JSON.
+  reply is not readable JSON or has no type.
 - OpenAI and OpenRouter requests now raise `ProviderResponseError` when a
-  successful reply is a web page or is not a JSON object, instead of a raw
-  `AttributeError`.
+  successful reply is a web page, is not a JSON object, or has no output, instead
+  of a raw `AttributeError` or `TypeError`.
 
 ### Changed
 
 - The `anthropic` and `providers` extras now require `anthropic>=2.17.0`, the
   first version that reports mid-reply connection failures as SDK errors.
   Projects that pin an older version must upgrade it.
+- The `openai` and `providers` extras now require `openai>=3.12.0`, the first
+  version that accepts a reply with no output. OpenRouter hosts can send one when
+  they fail.
 - With `anthropic` 2.19.0 or newer and no `request_timeout`, a Claude reply that
   sends nothing for 5 minutes times out. It was 10 minutes before.
 

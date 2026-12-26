@@ -69,6 +69,7 @@ HOSTED_PROVIDERS = [
         ("RemoteProtocolError", ProviderConnectionError),
         ("ProxyError", ProviderConnectionError),
         ("DecodingError", ProviderConnectionError),
+        ("TooManyRedirects", ProviderConnectionError),
     ],
 )
 @pytest.mark.parametrize("operation", ["initialize", "loop_gen", "variations_gen"])
@@ -170,16 +171,23 @@ def test_unreadable_json_reply_is_a_response_error(
         (openrouter_api, "initialize_openrouter_client", OPENROUTER_MODEL),
     ],
 )
-def test_openai_sdk_reply_must_be_a_json_object(
-    monkeypatch, module, initializer_name, model, generation
+@pytest.mark.parametrize(
+    ("body", "message"),
+    [
+        ([], "not a JSON object"),
+        ({"error": {"message": "host failed"}}, "did not include parsed"),
+    ],
+)
+def test_openai_sdk_reply_without_output_is_a_response_error(
+    monkeypatch, module, initializer_name, model, generation, body, message
 ):
     http_client = httpx2.Client(
-        transport=httpx2.MockTransport(lambda _: httpx2.Response(200, json=[]))
+        transport=httpx2.MockTransport(lambda _: httpx2.Response(200, json=body))
     )
     client = OpenAI(api_key="unused", http_client=http_client)
     monkeypatch.setattr(module, initializer_name, lambda **_: client)
 
-    with pytest.raises(ProviderResponseError, match="not a JSON object"):
+    with pytest.raises(ProviderResponseError, match=message):
         getattr(module, generation)("write a loop", model, api_key="unused")
 
 

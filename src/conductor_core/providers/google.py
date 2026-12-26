@@ -43,6 +43,7 @@ try:
         httpx2.RemoteProtocolError,
         httpx2.ProxyError,
         httpx2.DecodingError,
+        httpx2.TooManyRedirects,
     )
 except ImportError:  # pragma: no cover - exercised only in minimal installs
     _CONNECTION_ERRORS = ()

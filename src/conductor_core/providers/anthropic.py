@@ -304,6 +304,11 @@ def process_streaming_response(
     active_tool_index: int | None = None
 
     for chunk in completion:
+        # The SDK passes through events that are not JSON objects, such as null.
+        if not isinstance(getattr(chunk, "type", None), str):
+            raise ProviderResponseError(
+                "Anthropic", "contains a stream event without a type."
+            )
         if chunk.type == "message_start":
             if hasattr(chunk, "message") and hasattr(chunk.message, "usage"):
                 apply_usage(chunk.message.usage)

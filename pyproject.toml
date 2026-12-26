@@ -46,7 +46,7 @@ Changelog = "https://github.com/laceyp99/conductor-core/blob/main/CHANGELOG.md"
 Issues = "https://github.com/laceyp99/conductor-core/issues"
 
 [project.optional-dependencies]
-openai = ["openai>=3"]
+openai = ["openai>=3.12.0"]
 anthropic = ["anthropic>=2.17.0"]
 google = ["google-genai>=3.3.0,<4"]
 ollama = ["ollama>=0.6.2"]
@@ -54,7 +54,7 @@ providers = [
 	"anthropic>=2.17.0",
 	"google-genai>=3.3.0,<4",
 	"ollama>=0.6.2",
-	"openai>=3",
+	"openai>=3.12.0",
 ]
 
 [dependency-groups]
