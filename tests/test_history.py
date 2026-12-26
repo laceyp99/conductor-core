@@ -961,7 +961,7 @@ def test_delete_reports_files_it_could_not_remove(tmp_path, monkeypatch, caplog)
     store = history.FilesystemArtifactStore(tmp_path)
     finalize_generation(store, "leftover", monkeypatch)
 
-    def deny(path):
+    def deny(path, **kwargs):
         raise PermissionError("file locked")
 
     monkeypatch.setattr(history.time, "sleep", lambda seconds: None)
@@ -973,41 +973,55 @@ def test_delete_reports_files_it_could_not_remove(tmp_path, monkeypatch, caplog)
     assert str(leftover) in caplog.text
 
 
-def test_delete_clears_files_left_by_earlier_delete(tmp_path, monkeypatch):
-    store = history.FilesystemArtifactStore(tmp_path)
-    finalize_generation(store, "first", monkeypatch)
-    finalize_generation(store, "second", monkeypatch)
-    unrelated = tmp_path / ".deleting-notes"
+@pytest.mark.parametrize("cleanup", ["delete", "retention", "clear"])
+def test_later_cleanup_clears_files_left_by_earlier_delete(
+    isolated_history_dir, monkeypatch, cleanup
+):
+    store = history.FilesystemArtifactStore(isolated_history_dir)
+    for gen_id in ("first", "second", "third"):
+        finalize_generation(store, gen_id, monkeypatch)
+    unrelated = isolated_history_dir / ".deleting-notes"
     unrelated.mkdir()
 
-    def deny(path):
+    def deny(path, **kwargs):
         raise PermissionError("file locked")
 
     with monkeypatch.context() as locked:
         locked.setattr(history.time, "sleep", lambda seconds: None)
         locked.setattr(shutil, "rmtree", deny)
         store.delete_generation("first")
-    assert len(list(tmp_path.glob(".deleting-*"))) == 2
+    assert len(list(isolated_history_dir.glob(".deleting-*"))) == 2
 
-    assert store.delete_generation("second") is True
-    assert list(tmp_path.iterdir()) == [unrelated]
+    if cleanup == "delete":
+        store.delete_generation("second")
+    elif cleanup == "retention":
+        history._enforce_limit(isolated_history_dir, max_generations=1)
+    else:
+        history.clear_history()
+
+    assert list(isolated_history_dir.glob(".deleting-*")) == [unrelated]
 
 
-def test_overlapping_delete_does_not_report_leftover_files(
-    tmp_path, monkeypatch, caplog
+@pytest.mark.parametrize("metadata_locked", [False, True])
+def test_overlapping_delete_warns_only_about_remaining_files(
+    tmp_path, monkeypatch, caplog, metadata_locked
 ):
     store = history.FilesystemArtifactStore(tmp_path)
     finalize_generation(store, "shared", monkeypatch)
-    real_rmtree = shutil.rmtree
+    real_unlink = os.unlink
 
-    def lose_race(path):
-        real_rmtree(path)
+    def lose_race(path, **kwargs):
+        if metadata_locked and Path(path).name == "metadata.json":
+            raise PermissionError("metadata locked")
+        real_unlink(path, **kwargs)
         raise FileNotFoundError(path)
 
-    monkeypatch.setattr(shutil, "rmtree", lose_race)
+    monkeypatch.setattr(history.time, "sleep", lambda seconds: None)
+    monkeypatch.setattr(os, "unlink", lose_race)
 
     assert store.delete_generation("shared") is True
-    assert "could not remove" not in caplog.text
+    assert ("could not remove" in caplog.text) is metadata_locked
+    assert bool(list(tmp_path.iterdir())) is metadata_locked
 
 
 def test_retention_delete_failure_preserves_new_and_locked_generations(

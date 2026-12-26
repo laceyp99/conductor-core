@@ -1417,6 +1417,17 @@ def delete_generation(gen_id: str) -> bool:
     return _delete_generation(_resolve_artifact_root(), gen_id)
 
 
+def _remove_directory(path: str) -> None:
+    """Remove a directory, skipping files that another delete already removed."""
+
+    def skip_missing(function: object, name: str, error: tuple) -> None:
+        if not isinstance(error[1], FileNotFoundError):
+            raise error[1]
+
+    # Python 3.11 lacks the newer onexc argument.
+    shutil.rmtree(path, onerror=skip_missing)
+
+
 def _remove_leftover_directories(root: str) -> None:
     """Remove files that earlier deletes could not; those deletes already warned."""
     try:
@@ -1453,10 +1464,7 @@ def _remove_generation(artifact_root: str | Path, gen_id: str) -> bool:
         return False
 
     try:
-        _retry_file_access(lambda: shutil.rmtree(removed_dir))
-    except FileNotFoundError:
-        # Another delete is already removing these files.
-        pass
+        _retry_file_access(lambda: _remove_directory(removed_dir))
     except OSError as exc:
         logger.warning(
             "Deleted generation %s but could not remove its files from %s; "
