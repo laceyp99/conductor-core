@@ -1474,7 +1474,12 @@ def _enforce_limit(
 
     for gen in generations_to_delete:
         logger.info("Removing old generation %s to enforce limit", gen.gen_id)
-        _delete_generation(root, gen.gen_id)
+        # The new generation is already saved, so a failed removal must not fail it.
+        # A parallel save removing the same generation can make its path check fail.
+        try:
+            _delete_generation(root, gen.gen_id)
+        except ValueError as exc:
+            logger.warning("Could not remove old generation %s: %s", gen.gen_id, exc)
 
 
 def _load_retention_candidates(artifact_root: str | Path) -> list[_RetentionCandidate]:

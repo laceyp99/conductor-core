@@ -21,6 +21,9 @@ while its public API is still in initial development.
   removes only some of its files. `delete_generation()` returns `False` and leaves
   the generation complete. If Core removes a generation from history but cannot
   delete its files, it returns `True` and logs a warning with their location.
+- With `max_generations` set, parallel saves to the same folder no longer report
+  `save_failed` for a loop that was saved. This happened when two saves removed
+  the same old generation at once. Core now logs a warning instead.
 
 ## [0.29.0] - 2026-12-25
 

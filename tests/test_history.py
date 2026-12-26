@@ -1010,6 +1010,37 @@ def test_retention_delete_failure_preserves_new_and_locked_generations(
     assert store.get_generation("new") == new
 
 
+def test_save_succeeds_when_parallel_save_removes_same_old_generation(
+    tmp_path, monkeypatch, caplog
+):
+    store = history.FilesystemArtifactStore(tmp_path, max_generations=1)
+    old = finalize_generation(store, "old", monkeypatch)
+    old_directory = Path(old.midi_path).parent
+    load_candidates = history._load_retention_candidates
+    real_realpath = os.path.realpath
+
+    def load_then_lose_race(root):
+        candidates = load_candidates(root)
+        # Windows can resolve a directory to the name a parallel delete gave it.
+        monkeypatch.setattr(
+            os.path,
+            "realpath",
+            lambda path, **kwargs: (
+                str(tmp_path / ".deleting-other")
+                if Path(path) == old_directory
+                else real_realpath(path, **kwargs)
+            ),
+        )
+        return candidates
+
+    monkeypatch.setattr(history, "_load_retention_candidates", load_then_lose_race)
+
+    new = finalize_generation(store, "new", monkeypatch)
+
+    assert store.get_generation("new") == new
+    assert "Could not remove old generation old" in caplog.text
+
+
 def test_enforce_limit_does_not_delete_active_workspace(tmp_path, monkeypatch):
     root = tmp_path / "generations"
     store = history.FilesystemArtifactStore(root, max_generations=1)
