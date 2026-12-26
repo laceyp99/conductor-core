@@ -12,6 +12,8 @@ VariationBatchStatus = Literal["complete", "partial", "failed"]
 VariationProgressStatus = Literal[
     "started", "persisting", "complete", "partial", "failed"
 ]
+# Why a validated loop was not saved; shared by single loops and variations.
+UnsavedLoopCode = Literal["midi_failed", "save_failed"]
 VariationCount = Annotated[int, Field(strict=True, ge=2, le=8)]
 NonnegativeInt = Annotated[int, Field(strict=True, ge=0)]
 NonblankString = Annotated[str, Field(strict=True, min_length=1, pattern=r"\S")]
@@ -24,7 +26,7 @@ class _VariationContract(BaseModel):
 class VariationDiagnostic(_VariationContract):
     """Machine-readable code and human-readable explanation."""
 
-    code: NonblankString
+    code: Literal["wrong_count", UnsavedLoopCode]
     message: NonblankString
     location: tuple[str | NonnegativeInt, ...] | None = None
 
@@ -61,30 +63,40 @@ class VariationResult(_VariationContract):
 
 
 class VariationFailure(_VariationContract):
-    """One validated loop that could not be saved as a generation."""
+    """One validated loop that could not be saved as a generation.
+
+    ``code`` has the same meaning as in ``GenerationFailure``.
+    """
 
     index: Annotated[int, Field(strict=True, ge=0, le=7)]
+    code: UnsavedLoopCode
     loop: Loop
     message: NonblankString
 
 
 class VariationBatchResult(_VariationContract):
-    """The saved and unsaved loops of one batch, or an empty count failure.
+    """The saved and unsaved loops of one batch.
+
+    When the provider returns more loops than requested, only the first
+    ``requested_count`` are kept. The rest remain in the batch messages.
 
     Attributes:
         metadata: Information from the shared provider request.
         items: Saved variations in provider order.
-        failures: Variations that could not be saved, in provider order.
-        status: "complete" when every variation was saved, "partial" when some
-            were, and "failed" when none were.
-        diagnostic: Why the batch is not complete, or None when it is.
+        failures: Returned variations that could not be saved, in provider order.
+        status: "complete" when every requested variation was saved, "partial"
+            when some were, and "failed" when none were.
+        diagnostics: One entry per kind of problem: "wrong_count" when the
+            provider returned a different number than requested, then
+            "midi_failed" and "save_failed" when ``failures`` has that code.
+            A complete batch can still have a "wrong_count" entry.
     """
 
     metadata: VariationBatchMetadata
     items: tuple[VariationResult, ...] = ()
     failures: tuple[VariationFailure, ...] = ()
     status: VariationBatchStatus = "failed"
-    diagnostic: VariationDiagnostic | None = None
+    diagnostics: tuple[VariationDiagnostic, ...] = ()
 
     @property
     def requested_count(self) -> int:
@@ -94,46 +106,41 @@ class VariationBatchResult(_VariationContract):
     def received_count(self) -> int:
         return self.metadata.received_count
 
-    @model_validator(mode="before")
-    @classmethod
-    def derive_status(cls, value: object) -> object:
-        if isinstance(value, dict):
-            value = dict(value)
-            items = value.get("items", ())
-            if not isinstance(items, (tuple, list)):
-                raise ValueError("items must be an ordered list or tuple")
-            if not items:
-                expected = "failed"
-            else:
-                expected = "partial" if value.get("failures") else "complete"
-            if "status" in value and value["status"] != expected:
-                raise ValueError("batch status must agree with item outcomes")
-            value["status"] = expected
-        return value
-
     @model_validator(mode="after")
     def validate_outcome(self) -> "VariationBatchResult":
-        exact_count = self.received_count == self.requested_count
-        if not exact_count:
-            if self.items or self.failures:
-                raise ValueError("a wrong-count failure must not contain items")
-            if self.diagnostic is None or self.diagnostic.code != "wrong_count":
-                raise ValueError("a wrong-count failure requires its diagnostic")
-            return self
-
         saved = [item.index for item in self.items]
         unsaved = [failure.index for failure in self.failures]
-        if len(saved) + len(unsaved) != self.requested_count:
-            raise ValueError("a batch must account for the requested item count")
+        kept_count = min(self.received_count, self.requested_count)
+        if len(saved) + len(unsaved) != kept_count:
+            raise ValueError("a batch must account for every variation it kept")
         if (
             saved != sorted(saved)
             or unsaved != sorted(unsaved)
-            or sorted(saved + unsaved) != list(range(self.requested_count))
+            or sorted(saved + unsaved) != list(range(kept_count))
         ):
             raise ValueError("items must use contiguous provider-order indexes")
-        if self.failures:
-            if self.diagnostic is None or self.diagnostic.code != "save_failed":
-                raise ValueError("unsaved variations require a save_failed diagnostic")
-        elif self.diagnostic is not None:
-            raise ValueError("a complete batch cannot contain a diagnostic")
+
+        failure_codes = {failure.code for failure in self.failures}
+        expected_codes = [
+            code
+            for code, present in (
+                ("wrong_count", self.received_count != self.requested_count),
+                ("midi_failed", "midi_failed" in failure_codes),
+                ("save_failed", "save_failed" in failure_codes),
+            )
+            if present
+        ]
+        if [diagnostic.code for diagnostic in self.diagnostics] != expected_codes:
+            raise ValueError(f"batch diagnostics must be {expected_codes}")
+
+        status: VariationBatchStatus = "partial"
+        if not saved:
+            status = "failed"
+        elif len(saved) == self.requested_count:
+            status = "complete"
+        if "status" in self.model_fields_set and self.status != status:
+            raise ValueError("batch status must agree with item outcomes")
+        # The model is frozen, so set the derived status directly.
+        object.__setattr__(self, "status", status)
+        self.model_fields_set.add("status")
         return self

@@ -21,7 +21,7 @@ from conductor_core.storage import (
     GenerationMetadata,
     _validate_max_generations,
 )
-from conductor_core.variations import VariationProgressStatus
+from conductor_core.variations import UnsavedLoopCode, VariationProgressStatus
 
 
 def validate_variation_count(count: int = 4) -> int:
@@ -314,7 +314,7 @@ class GenerationFailure:
         cost: Provider cost, or None when unavailable.
     """
 
-    code: Literal["midi_failed", "save_failed"]
+    code: UnsavedLoopCode
     error: Exception
     loop: Loop
     messages: list[ProviderMessage]

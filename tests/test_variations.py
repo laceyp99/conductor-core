@@ -114,75 +114,74 @@ def test_complete_batch_round_trip_preserves_order_warnings_and_unicode(sample_l
     assert batch.status == "complete"
 
 
-@pytest.mark.parametrize("received_count", [0, 1, 3])
-def test_wrong_count_is_an_empty_failed_result(received_count):
-    result = VariationBatchResult(
-        metadata=metadata(received_count=received_count),
-        diagnostic=VariationDiagnostic(
-            code="wrong_count", message="The provider returned the wrong count."
+def failure(index, loop, code="save_failed"):
+    return VariationFailure(index=index, code=code, loop=loop, message="OSError: full")
+
+
+def diagnostics(*codes):
+    return tuple(VariationDiagnostic(code=code, message="Why.") for code in codes)
+
+
+@pytest.mark.parametrize(
+    ("received", "saved", "unsaved", "codes", "status"),
+    [
+        (0, [], {}, ["wrong_count"], "failed"),
+        (1, [0], {}, ["wrong_count"], "partial"),
+        (1, [], {0: "midi_failed"}, ["wrong_count", "midi_failed"], "failed"),
+        (2, [0, 1], {}, [], "complete"),
+        (2, [1], {0: "save_failed"}, ["save_failed"], "partial"),
+        (
+            2,
+            [],
+            {0: "save_failed", 1: "midi_failed"},
+            ["midi_failed", "save_failed"],
+            "failed",
         ),
-    )
-    assert result.status == "failed"
-    assert result.items == ()
+        (3, [0, 1], {}, ["wrong_count"], "complete"),
+        (3, [0], {1: "save_failed"}, ["wrong_count", "save_failed"], "partial"),
+    ],
+)
+def test_batch_status_and_diagnostics_follow_outcomes(
+    sample_loop, received, saved, unsaved, codes, status
+):
+    def build(*reported):
+        return VariationBatchResult(
+            metadata=metadata(received_count=received),
+            items=tuple(item(index, sample_loop) for index in saved),
+            failures=tuple(
+                failure(index, sample_loop, code) for index, code in unsaved.items()
+            ),
+            diagnostics=diagnostics(*reported),
+        )
+
+    batch = build(*codes)
+
+    assert batch.status == status
+    assert batch.model_dump(exclude_unset=True)["status"] == status
+    assert VariationBatchResult.model_validate_json(batch.model_dump_json()) == batch
+    with pytest.raises(ValidationError, match="batch diagnostics must be"):
+        build(*([] if codes else ["wrong_count"]))
 
 
-def test_complete_batch_rejects_missing_reordered_or_diagnostic_items(sample_loop):
-    with pytest.raises(ValidationError, match="requested item count"):
+def test_batch_rejects_unaccounted_reordered_or_misreported_items(sample_loop):
+    with pytest.raises(ValidationError, match="every variation it kept"):
         VariationBatchResult(metadata=metadata(), items=(item(0, sample_loop),))
     with pytest.raises(ValidationError, match="provider-order"):
         VariationBatchResult(
             metadata=metadata(), items=(item(1, sample_loop), item(0, sample_loop))
         )
-    with pytest.raises(ValidationError, match="cannot contain a diagnostic"):
-        VariationBatchResult(
-            metadata=metadata(),
-            items=(item(0, sample_loop), item(1, sample_loop)),
-            diagnostic=VariationDiagnostic(code="unexpected", message="bad"),
-        )
-
-
-def save_failed():
-    return VariationDiagnostic(code="save_failed", message="Not every item saved.")
-
-
-def test_partial_batch_round_trip_keeps_unsaved_loop(sample_loop):
-    failure = VariationFailure(index=0, loop=sample_loop, message="OSError: full")
-    batch = VariationBatchResult(
-        metadata=metadata(),
-        items=(item(1, sample_loop),),
-        failures=(failure,),
-        diagnostic=save_failed(),
-    )
-
-    assert batch.status == "partial"
-    assert VariationBatchResult.model_validate_json(batch.model_dump_json()) == batch
-
-
-def test_unsaved_variations_must_be_explained_and_accounted_for(sample_loop):
-    def failure(index):
-        return VariationFailure(index=index, loop=sample_loop, message="OSError: full")
-
-    with pytest.raises(ValidationError, match="save_failed diagnostic"):
-        VariationBatchResult(
-            metadata=metadata(), items=(item(0, sample_loop),), failures=(failure(1),)
-        )
     with pytest.raises(ValidationError, match="provider-order"):
         VariationBatchResult(
             metadata=metadata(),
             items=(item(0, sample_loop),),
-            failures=(failure(0),),
-            diagnostic=save_failed(),
+            failures=(failure(0, sample_loop),),
+            diagnostics=diagnostics("save_failed"),
         )
-
-
-def test_wrong_count_requires_specific_diagnostic_and_rejects_items(sample_loop):
-    with pytest.raises(ValidationError, match="requires its diagnostic"):
-        VariationBatchResult(metadata=metadata(received_count=1))
-    with pytest.raises(ValidationError, match="must not contain items"):
+    with pytest.raises(ValidationError, match="status must agree"):
         VariationBatchResult(
-            metadata=metadata(received_count=1),
-            items=(item(0, sample_loop),),
-            diagnostic=VariationDiagnostic(code="wrong_count", message="bad"),
+            metadata=metadata(),
+            items=(item(0, sample_loop), item(1, sample_loop)),
+            status="partial",
         )
 
 

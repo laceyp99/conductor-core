@@ -28,10 +28,13 @@ result = engine.generate_variations(
     )
 )
 
+print(result.status)
 for item in result.items:
     print(item.index, item.generation.midi_path)
 for failure in result.failures:
-    print(failure.index, failure.message)
+    print(failure.index, failure.code, failure.message)
+for diagnostic in result.diagnostics:
+    print(diagnostic.code, diagnostic.message)
 ```
 
 `count` defaults to 4. `validate_variation_count()` and the request constructor
@@ -69,7 +72,7 @@ Protection is limited to the current operation; later requests can prune
 previously returned generations. Callers needing protection from concurrent
 retention must serialize requests sharing an artifact root.
 
-## All-or-nothing validation
+## Response validation
 
 The complete collection is parsed as typed `Loop` data before any artifact is
 created. If one sibling is malformed, Core raises `ProviderResponseError` and
@@ -78,11 +81,19 @@ and service failures also raise; Core does not retry or synthesize fallback
 music. This rule covers the provider response only. See
 [Saving and partial batches](#saving-and-partial-batches) for storage failures.
 
-A decoded collection with a different length returns an empty failed
-`VariationBatchResult` with a `wrong_count` diagnostic. It creates no child
-artifacts and no manifest. A successful exact-count result contains ordered
-`VariationResult` items, each with its validated loop, finalized ordinary
-`GenerationMetadata`, and any non-fatal MIDI or audio warnings.
+A provider can return a different number of variations than you asked for:
+
+| Provider returns | What Core saves | `status` if every save works |
+| --- | --- | --- |
+| Fewer, at least one | All of them | `partial` |
+| More | The first `requested_count`, in provider order | `complete` |
+| None | Nothing, including no manifest | `failed` |
+
+Each case adds a `wrong_count` diagnostic. `received_count` is the number the
+provider returned. Extra loops stay in the batch messages.
+
+`items` holds ordered `VariationResult` values, each with its validated loop,
+finalized ordinary `GenerationMetadata`, and any non-fatal MIDI or audio warnings.
 
 ## Saving and partial batches
 
@@ -96,13 +107,26 @@ rest. Check `result.status`:
 
 | Status | Meaning |
 | --- | --- |
-| `complete` | Every variation was saved. `diagnostic` is `None`. |
-| `partial` | `items` holds the saved variations and `failures` the rest. |
-| `failed` | Nothing was saved. `diagnostic.code` is `save_failed` or `wrong_count`. |
+| `complete` | Every requested variation was saved. |
+| `partial` | Some were saved. The rest could not be saved or were never returned. |
+| `failed` | Nothing was saved. |
 
-Each `VariationFailure` has the variation's `index`, its validated `loop`, and an
-error `message`. The loop exists only in the result, so keep it if you want to
-export it later. Partial and failed saves set `diagnostic.code` to `save_failed`.
+`status` tells you whether you got what you asked for. `diagnostics` tells you
+what was unusual, with one entry per kind of problem. A `complete` batch can
+still have a `wrong_count` diagnostic, so do not treat a diagnostic as a failure.
+
+| `code` | Meaning |
+| --- | --- |
+| `wrong_count` | The provider returned more or fewer variations than requested. |
+| `midi_failed` | At least one loop could not be converted to MIDI. |
+| `save_failed` | At least one loop's files, or the batch manifest, could not be written. |
+
+`failures` lists loops that the provider returned but Core could not save. Each
+`VariationFailure` has the variation's `index`, its validated `loop`, an error
+`message`, and a `code` of `midi_failed` or `save_failed`, as for
+[single loops](generation.md#when-a-loop-cannot-be-saved). The loop exists only
+in the result, so keep it if you want to export it later. Loops that were never
+returned are not in `failures`; compare `received_count` with `requested_count`.
 
 If the manifest itself cannot be saved, Core writes nothing and returns a
 `failed` result. `failures` holds every loop, and `metadata` still has the
@@ -230,7 +254,7 @@ not yet saved are reported as `generation_invalid`. An interrupted process can
 leave the same state behind.
 `record.save_outcomes` maps each generation ID to its original save result.
 `saved` means generation finalization succeeded, even if optional audio failed.
-`failed` means Core caught a save error. A missing entry resolves to `unknown`,
+`failed` means Core could not convert or save that loop. A missing entry resolves to `unknown`,
 including for older batches, interrupted saves, or unrecorded updates.
 For example, a `saved` generation in `missing_generation_ids` was saved and
 later disappeared. History cannot tell whether a user or retention removed it.
