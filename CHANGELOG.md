@@ -8,6 +8,20 @@ while its public API is still in initial development.
 
 ## [Unreleased]
 
+## [0.29.1] - 2026-12-25
+
+### Fixed
+
+- On Windows, reading history while Core saves audio for the same generation no
+  longer drops the new audio preview or hides the generation from that read when
+  the clash is brief. Core now tries a locked `metadata.json` or batch manifest up
+  to five times, waiting about 15 ms in total, before it reports the original
+  `PermissionError`.
+- On Windows, deleting a generation while one of its files is open no longer
+  removes only some of its files. `delete_generation()` returns `False` and leaves
+  the generation complete. If Core removes a generation from history but cannot
+  delete its files, it returns `True` and logs a warning with their location.
+
 ## [0.29.0] - 2026-12-25
 
 ### Added
