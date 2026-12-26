@@ -8,6 +8,26 @@ while its public API is still in initial development.
 
 ## [Unreleased]
 
+## [0.29.0] - 2026-12-25
+
+### Fixed
+
+- Google requests now raise `ProviderConnectionError` when the server closes the
+  connection early, instead of a raw `httpx2` error.
+- Claude requests now raise `ProviderConnectionError` when the connection drops
+  mid-reply and `ProviderTimeoutError` when the reply stalls, instead of raw
+  `httpx` or `httpx2` errors.
+- Google, OpenAI, and OpenRouter requests now raise `ProviderResponseError` when
+  a reply marked as JSON cannot be read, instead of a raw `JSONDecodeError`.
+
+### Changed
+
+- The `anthropic` and `providers` extras now require `anthropic>=2.17.0`, the
+  first version that reports mid-reply connection failures as SDK errors.
+  Projects that pin an older version must upgrade it.
+- With `anthropic` 2.19.0 or newer and no `request_timeout`, a Claude reply that
+  sends nothing for 5 minutes times out. It was 10 minutes before.
+
 ## [0.28.1] - 2026-12-25
 
 ### Fixed

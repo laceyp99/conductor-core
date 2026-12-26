@@ -1,3 +1,4 @@
+import json
 from types import SimpleNamespace
 from unittest.mock import Mock
 
@@ -9,6 +10,10 @@ pytest.importorskip("ollama")
 pytest.importorskip("openai")
 
 import httpx
+import httpx2
+from google import genai
+from google.genai import types as genai_types
+from openai import OpenAI
 
 from conductor_core import (
     EngineConfig,
@@ -16,12 +21,17 @@ from conductor_core import (
     ProviderConnectionError,
     ProviderRateLimitError,
     ProviderRequestError,
+    ProviderResponseError,
     ProviderTimeoutError,
 )
+from conductor_core.music import get_model_info
 from conductor_core.providers import anthropic as anthropic_api
 from conductor_core.providers import google as google_api
 from conductor_core.providers import ollama as ollama_api
 from conductor_core.providers import openai as openai_api
+from conductor_core.providers import openrouter as openrouter_api
+
+OPENROUTER_MODEL = next(iter(get_model_info()["models"]["OpenRouter"]))
 
 HOSTED_PROVIDERS = [
     pytest.param(
@@ -53,7 +63,11 @@ HOSTED_PROVIDERS = [
 
 @pytest.mark.parametrize(
     ("error_name", "expected"),
-    [("ReadTimeout", ProviderTimeoutError), ("ConnectError", ProviderConnectionError)],
+    [
+        ("ReadTimeout", ProviderTimeoutError),
+        ("ConnectError", ProviderConnectionError),
+        ("RemoteProtocolError", ProviderConnectionError),
+    ],
 )
 @pytest.mark.parametrize("operation", ["initialize", "loop_gen", "variations_gen"])
 def test_google_normalizes_transport_errors(
@@ -86,6 +100,47 @@ def test_google_normalizes_transport_errors(
     with pytest.raises(expected) as raised:
         call()
     assert raised.value.__cause__ is original
+
+
+@pytest.mark.parametrize("generation", ["loop_gen", "variations_gen"])
+@pytest.mark.parametrize(
+    ("module", "initializer_name", "provider", "model"),
+    [
+        (google_api, "initialize_gemini_client", "Google", "gemini-3.1-flash-lite"),
+        (openai_api, "initialize_openai_client", "OpenAI", "gpt-6-sol"),
+        (
+            openrouter_api,
+            "initialize_openrouter_client",
+            "OpenRouter",
+            OPENROUTER_MODEL,
+        ),
+    ],
+)
+def test_unreadable_json_reply_is_a_response_error(
+    monkeypatch, module, initializer_name, provider, model, generation
+):
+    """Run the real SDKs against a successful reply with a broken JSON body."""
+    http_client = httpx2.Client(
+        transport=httpx2.MockTransport(
+            lambda _: httpx2.Response(
+                200, headers={"content-type": "application/json"}, text="not json"
+            )
+        )
+    )
+    if provider == "Google":
+        client = genai.Client(
+            api_key="unused",
+            http_options=genai_types.HttpOptions(httpx_client=http_client),
+        )
+    else:
+        client = OpenAI(api_key="unused", http_client=http_client)
+    monkeypatch.setattr(module, initializer_name, lambda **_: client)
+
+    with pytest.raises(ProviderResponseError, match="not readable JSON") as raised:
+        getattr(module, generation)("write a loop", model, api_key="unused")
+
+    assert raised.value.provider == provider
+    assert isinstance(raised.value.__cause__, json.JSONDecodeError)
 
 
 def _patch_client_constructor(monkeypatch, module, client_path, replacement):

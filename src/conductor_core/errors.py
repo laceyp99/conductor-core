@@ -75,9 +75,10 @@ class ProviderRequestError(ProviderError):
 class ProviderResponseError(ProviderRequestError):
     """A provider answered, but Core could not use the answer.
 
-    Raised when model output is missing or is not valid music, such as an
-    unknown note name. ``operation`` is ``"response"``. The validation error,
-    when there is one, is the ``__cause__``.
+    Raised when a JSON reply cannot be read, or when model output is missing
+    or is not valid music, such as an unknown note name. ``operation`` is
+    ``"response"``. The JSON or validation error, when there is one, is the
+    ``__cause__``.
     """
 
     def __init__(self, provider: ProviderId, message: str) -> None:

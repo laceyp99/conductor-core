@@ -332,9 +332,9 @@ loading.
 
 When a provider answers but its output cannot be used, Core raises
 `ProviderResponseError`, a `ProviderRequestError` subclass with
-`operation="response"`. This covers a missing answer and music that fails
-validation, such as an unknown note name; the validation error is the
-`__cause__`. Models can return different output on another attempt, so a
+`operation="response"`. This covers a JSON reply that cannot be read, a missing
+answer, and music that fails validation, such as an unknown note name; the JSON
+or validation error is the `__cause__`. Models can return different output on another attempt, so a
 retry is reasonable. Core does not retry for you.
 
 Provider and response errors are raised to the caller. Once a provider has

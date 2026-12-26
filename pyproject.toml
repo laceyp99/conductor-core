@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "conductor-core"
-version = "0.28.1"
+version = "0.29.0"
 description = "Reusable prompt-to-MIDI loop generation engine for Conductor"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -47,11 +47,11 @@ Issues = "https://github.com/laceyp99/conductor-core/issues"
 
 [project.optional-dependencies]
 openai = ["openai>=3"]
-anthropic = ["anthropic>=0.115.0"]
+anthropic = ["anthropic>=2.17.0"]
 google = ["google-genai>=3.3.0,<4"]
 ollama = ["ollama>=0.6.2"]
 providers = [
-	"anthropic>=0.115.0",
+	"anthropic>=2.17.0",
 	"google-genai>=3.3.0,<4",
 	"ollama>=0.6.2",
 	"openai>=3",

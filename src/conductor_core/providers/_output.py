@@ -1,5 +1,6 @@
 """Shared validation for the music a provider returns."""
 
+from json import JSONDecodeError
 from typing import TypeVar
 
 from pydantic import BaseModel, ValidationError
@@ -29,3 +30,10 @@ def output_error(
     return ProviderResponseError(
         provider, f"model output is not a valid {output_type.__name__}: {exc}"
     )
+
+
+def unreadable_reply_error(
+    provider: ProviderId, exc: JSONDecodeError
+) -> ProviderResponseError:
+    """Describe a successful HTTP reply whose body is not readable JSON."""
+    return ProviderResponseError(provider, f"reply is not readable JSON: {exc}")

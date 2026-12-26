@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 from contextlib import closing
+from json import JSONDecodeError
 from typing import TYPE_CHECKING, NoReturn, cast
 
 if TYPE_CHECKING:
@@ -25,7 +26,7 @@ from conductor_core.errors import (
     error_for_status,
 )
 from conductor_core.provider_types import ProviderMessage
-from conductor_core.providers._output import validate_output
+from conductor_core.providers._output import unreadable_reply_error, validate_output
 from conductor_core.providers._reasoning import _resolve_discrete_effort
 from conductor_core.providers._variations import VariationCollection
 from conductor_core.variations import VariationUsage
@@ -60,7 +61,7 @@ def _raise_google_error(exc: Exception, operation: str) -> NoReturn:
     assert httpx2 is not None
     if isinstance(exc, httpx2.TimeoutException):
         error = ProviderTimeoutError("Google", str(exc), operation=operation)
-    elif isinstance(exc, httpx2.NetworkError):
+    elif isinstance(exc, (httpx2.NetworkError, httpx2.RemoteProtocolError)):
         error = ProviderConnectionError("Google", str(exc), operation=operation)
     elif "API_KEY_INVALID" in _google_error_reasons(exc):
         # Google answers a bad or expired key with 400, not 401.
@@ -100,7 +101,12 @@ def initialize_gemini_client(
             api_key=resolved_api_key,
             http_options=types.HttpOptions(timeout=max(1, round(timeout * 1000))),
         )
-    except (genai_errors.APIError, httpx2.TimeoutException, httpx2.NetworkError) as exc:
+    except (
+        genai_errors.APIError,
+        httpx2.TimeoutException,
+        httpx2.NetworkError,
+        httpx2.RemoteProtocolError,
+    ) as exc:
         _raise_google_error(exc, "client initialization")
 
 
@@ -225,8 +231,11 @@ def loop_gen(
             genai_errors.APIError,
             httpx2.TimeoutException,
             httpx2.NetworkError,
+            httpx2.RemoteProtocolError,
         ) as exc:
             _raise_google_error(exc, "request")
+        except JSONDecodeError as exc:
+            raise unreadable_reply_error("Google", exc) from exc
     content, thinking_content = process_output(response)
     midi_loop = validate_output("Google", objects.Loop, content)
 
@@ -306,8 +315,11 @@ def variations_gen(
             genai_errors.APIError,
             httpx2.TimeoutException,
             httpx2.NetworkError,
+            httpx2.RemoteProtocolError,
         ) as exc:
             _raise_google_error(exc, "request")
+        except JSONDecodeError as exc:
+            raise unreadable_reply_error("Google", exc) from exc
     content, thinking_content = process_output(response)
     collection = validate_output("Google", VariationCollection, content)
     messages: list[ProviderMessage] = [

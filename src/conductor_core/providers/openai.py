@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 from contextlib import closing
+from json import JSONDecodeError
 from typing import TYPE_CHECKING, NoReturn, NotRequired, cast
 
 from pydantic import ValidationError
@@ -26,7 +27,11 @@ from conductor_core.errors import (
     ProviderTimeoutError,
 )
 from conductor_core.provider_types import ProviderId, ProviderMessage
-from conductor_core.providers._output import output_error, validate_output
+from conductor_core.providers._output import (
+    output_error,
+    unreadable_reply_error,
+    validate_output,
+)
 from conductor_core.providers._reasoning import _resolve_discrete_effort
 from conductor_core.providers._variations import VariationCollection
 from conductor_core.variations import VariationUsage
@@ -225,6 +230,8 @@ def loop_gen(
             APIError,
         ) as exc:
             _raise_openai_error(exc, "request")
+        except JSONDecodeError as exc:
+            raise unreadable_reply_error("OpenAI", exc) from exc
         except ValidationError as exc:
             # The SDK validates the model's JSON against text_format.
             raise output_error("OpenAI", objects.Loop, exc) from exc
@@ -294,6 +301,8 @@ def variations_gen(
             APIError,
         ) as exc:
             _raise_openai_error(exc, "request")
+        except JSONDecodeError as exc:
+            raise unreadable_reply_error("OpenAI", exc) from exc
         except ValidationError as exc:
             # The SDK validates the model's JSON against text_format.
             raise output_error("OpenAI", VariationCollection, exc) from exc

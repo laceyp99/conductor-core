@@ -10,7 +10,11 @@ import httpx2
 from anthropic import Anthropic
 
 from conductor_core import music
-from conductor_core.errors import ProviderConnectionError, ProviderRequestError
+from conductor_core.errors import (
+    ProviderConnectionError,
+    ProviderRequestError,
+    ProviderTimeoutError,
+)
 from conductor_core.providers import anthropic
 
 
@@ -102,6 +106,48 @@ def test_anthropic_generation_requires_completion_and_closes_sdk_resources(
         client.close()
 
 
+@pytest.mark.parametrize("generation", ["loop_gen", "variations_gen"])
+@pytest.mark.parametrize("operation", ["request", "stream"])
+@pytest.mark.parametrize(
+    ("original", "expected"),
+    [
+        (httpx2.RemoteProtocolError("connection closed"), ProviderConnectionError),
+        (httpx2.ReadError("connection reset"), ProviderConnectionError),
+        (httpx2.ReadTimeout("stalled"), ProviderTimeoutError),
+    ],
+)
+def test_anthropic_normalizes_transport_failures(
+    monkeypatch, generation, operation, original, expected
+):
+    class FailingBody(httpx2.SyncByteStream):
+        def __iter__(self):
+            yield b'event: ping\ndata: {"type": "ping"}\n\n'
+            raise original
+
+    def respond(_):
+        if operation == "request":
+            raise original
+        return httpx2.Response(200, stream=FailingBody())
+
+    client = Anthropic(
+        api_key="unused",
+        max_retries=0,
+        http_client=httpx2.Client(transport=httpx2.MockTransport(respond)),
+    )
+    monkeypatch.setattr(anthropic, "initialize_anthropic_client", lambda **_: client)
+
+    with pytest.raises(expected) as raised:
+        getattr(anthropic, generation)("write music", "claude-sonnet-4-6")
+
+    assert type(raised.value) is expected
+    assert raised.value.operation == operation
+    # The SDK wraps the transport error, and Core wraps the SDK error.
+    sdk_error = raised.value.__cause__
+    assert sdk_error is not None
+    assert sdk_error.__cause__ is original
+    assert client.is_closed()
+
+
 def test_anthropic_rejects_unknown_reasoning_effort():
     with pytest.raises(ValueError, match="Unsupported Anthropic reasoning effort"):
         anthropic._validated_effort("extreme")
@@ -171,8 +217,8 @@ def test_anthropic_request_is_valid_for_the_sdk_api_version(
     assert client.is_closed()
     (request,) = requests
     # A new default API version can remove parameters. Check Core's requests
-    # against its changes before adding it here.
-    assert request.headers["anthropic-version"] in {"2023-06-01", "2026-10-21"}
+    # against its changes before updating it here.
+    assert request.headers["anthropic-version"] == "2026-10-21"
     body = json.loads(request.content)
     assert body["tool_choice"]["disable_parallel_tool_use"] is True
     # Version 2026-10-21 rejects these on every model.
