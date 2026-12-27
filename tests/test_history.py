@@ -411,6 +411,32 @@ def test_failed_metadata_replacement_preserves_saved_generation(
     assert {path.name: path.read_bytes() for path in directory.iterdir()} == original
 
 
+def test_failed_render_does_not_delete_preview_published_by_retry(
+    tmp_path, monkeypatch
+):
+    store = history.FilesystemArtifactStore(tmp_path)
+    workspace = store.create_generation_workspace()
+    Path(workspace.midi_path).write_bytes(b"midi")
+    audio = Path(workspace.audio_path)
+    audio.write_bytes(b"partial")
+    write_metadata = history._write_metadata_file
+
+    def publish_then_retry(path, metadata):
+        write_metadata(path, metadata)
+        if metadata.audio_path is None:
+            audio.write_bytes(b"retry")
+            store.finalize_generation(workspace, **_generation_fields())
+
+    monkeypatch.setattr(history, "_write_metadata_file", publish_then_retry)
+    store.finalize_generation(
+        workspace, audio_render_succeeded=False, **_generation_fields()
+    )
+    saved = store.get_generation(workspace.id)
+    assert saved is not None
+    assert saved.audio_status == "present"
+    assert audio.read_bytes() == b"retry"
+
+
 def test_finalize_generation_replaces_hard_linked_metadata_without_overwriting_target(
     tmp_path, monkeypatch
 ):

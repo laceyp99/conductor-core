@@ -1007,9 +1007,9 @@ def finalize_generation(
         effort: Requested reasoning effort (optional).
         cost: API cost (optional).
         soundfont: SoundFont filename used to render the audio file (optional).
-        audio_render_succeeded: Explicit audio render outcome. When False, any
-            partial audio artifact is removed. Otherwise audio is recorded if
-            the workspace audio file exists.
+        audio_render_succeeded: When False, omit audio and discard a partial
+            preview on first save. On retries the shared file may belong to
+            another attempt and is left alone. Otherwise record existing audio.
 
     Returns:
         GenerationMetadata: The persisted metadata.
@@ -1097,16 +1097,17 @@ def _finalize_generation(
         soundfont=_soundfont_name(soundfont) if audio_path else None,
     )
 
-    _write_metadata_file(workspace.metadata_path, metadata)
-
-    if audio_render_succeeded is False:
-        # The previous metadata may still reference this audio until replacement.
+    # Only a new workspace owns its partial preview. Once metadata is published,
+    # a retry can replace loop.mp3, so never unlink it after publication.
+    if audio_render_succeeded is False and not os.path.lexists(workspace.metadata_path):
         try:
             os.remove(workspace.audio_path)
         except FileNotFoundError:
             pass
         except OSError as exc:
             logger.warning("Failed to remove partial audio artifact: %s", exc)
+
+    _write_metadata_file(workspace.metadata_path, metadata)
 
     logger.info("Finalized generation %s in history", workspace.id)
     _enforce_limit(

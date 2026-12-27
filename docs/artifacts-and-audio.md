@@ -230,6 +230,11 @@ the name in `audio_path`; `null` means no audio, even if a stray `loop.mp3` is o
 disk. A name Core does not write, such as a hand-edited `song.mp3`, is logged
 and ignored, so the generation loads without audio.
 
+For direct calls to `finalize_generation(audio_render_succeeded=False)`, Core
+discards a partial `loop.mp3` before the first save. On a previously saved
+workspace, it leaves that file alone because it may belong to another attempt.
+Use `stage_generation_audio()` for replacement previews.
+
 `get_generation()` and `load_history()` report `GenerationMetadata.audio_status`
 at load time. Client calls to `model_dump()` and `model_dump_json()` include
 this snapshot. Core omits it from `metadata.json` and checks the MP3 again
