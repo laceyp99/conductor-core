@@ -133,10 +133,12 @@ def greater_than(left: str, right: str) -> bool:
 
 def section_body(text: str, version: str) -> str | None:
     """Return the selected release's notes, rejecting an invalid heading date."""
-    # Match complete code spans first so literal comment markers survive.
+    # Consume escapes first. Inline code in one entry cannot hide a comment
+    # in a different entry, but actual HTML comments can span headings.
     visible = re.sub(
-        r"(?P<ticks>`+)(?!`).*?(?<!`)(?P=ticks)(?!`)|<!--.*?(?:-->|\Z)",
-        lambda match: match[0] if match["ticks"] else "",
+        r"\\[\\`]|(?P<ticks>`+)(?!`)[^\n]*?(?<!`)(?P=ticks)(?!`)"
+        r"|(?P<comment><!--.*?(?:-->|\Z))",
+        lambda match: "" if match["comment"] else match[0],
         text,
         flags=re.DOTALL,
     )

@@ -93,6 +93,22 @@ def test_literal_comment_markers_preserve_release_notes(release_check):
     assert release_check.section_body(text, "0.8.4").strip() == notes
 
 
+@pytest.mark.parametrize("tick", [r"\`", "`"])
+def test_unpaired_ticks_cannot_expose_hidden_release_entries(
+    release_check, tmp_path, monkeypatch, tick
+):
+    changelog = tmp_path / "CHANGELOG.md"
+    changelog.write_text(
+        f"## [Unreleased]\n- Marker {tick}\n\n"
+        "## [0.8.4] - 2026-10-10\n<!-- hidden draft -->\n\n"
+        f"## [0.8.3] - 2026-10-09\n- Marker {tick}\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(release_check, "CHANGELOG_PATH", str(changelog))
+    with pytest.raises(SystemExit):
+        release_check.changelog_was_handled("0.8.4")
+
+
 def test_changelog_gate_rejects_invalid_heading_date(
     release_check, tmp_path, monkeypatch, capsys
 ):
