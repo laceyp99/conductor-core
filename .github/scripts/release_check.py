@@ -133,8 +133,14 @@ def greater_than(left: str, right: str) -> bool:
 
 def section_body(text: str, version: str) -> str | None:
     """Return the selected release's notes, rejecting an invalid heading date."""
-    # A comment can start before a heading and end inside its apparent body.
-    lines = re.sub(r"<!--.*?(?:-->|$)", "", text, flags=re.DOTALL).splitlines()
+    # Match complete code spans first so literal comment markers survive.
+    visible = re.sub(
+        r"(?P<ticks>`+)(?!`).*?(?<!`)(?P=ticks)(?!`)|<!--.*?(?:-->|\Z)",
+        lambda match: match[0] if match["ticks"] else "",
+        text,
+        flags=re.DOTALL,
+    )
+    lines = visible.splitlines()
     found = [
         (index, match)
         for index, line in enumerate(lines)

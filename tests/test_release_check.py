@@ -83,6 +83,16 @@ def test_hidden_release_heading_cannot_supply_notes(release_check):
     )
 
 
+def test_literal_comment_markers_preserve_release_notes(release_check):
+    notes = "- Strings like `<!--` are visible.\n- Keep this too."
+    text = (
+        "## [Unreleased]\n- Document ``<!--`` syntax.\n"
+        f"## [0.8.4] - 2026-10-10\n{notes}\n"
+        "<!-- hidden notes -->\n## [0.8.3] - 2026-10-09\n"
+    )
+    assert release_check.section_body(text, "0.8.4").strip() == notes
+
+
 def test_changelog_gate_rejects_invalid_heading_date(
     release_check, tmp_path, monkeypatch, capsys
 ):
