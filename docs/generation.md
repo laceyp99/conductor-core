@@ -363,8 +363,9 @@ else:
 | `save_failed` | The generation folder or its files could not be written. The loop can still be exported once storage works. |
 
 A failure also carries `messages`, `cost`, and the original exception in
-`error`. Core removes the unfinished files, so nothing appears in history. The
-failure exists only in memory; keep the loop yourself if you need it.
+`error`. Core tries to remove unfinished files. If cleanup fails, for example
+because the directory is no longer writable, some files may remain. Keep the
+returned loop yourself if you need it.
 
 Callers should catch exceptions at their application boundary and decide how to
 display, retry, or log them.

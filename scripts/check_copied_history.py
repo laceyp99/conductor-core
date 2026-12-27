@@ -8,9 +8,9 @@ package or adding ``src`` to ``PYTHONPATH``.
 import argparse
 import json
 import logging
-from pathlib import Path, PureWindowsPath
+from pathlib import Path
 
-from conductor_core.storage import FilesystemArtifactStore
+from conductor_core.storage import FilesystemArtifactStore, _stored_audio_name
 
 
 def check_history(artifact_root: Path) -> bool:
@@ -32,12 +32,19 @@ def check_history(artifact_root: Path) -> bool:
 
         try:
             raw_metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError) as exc:
+            if not isinstance(raw_metadata, dict):
+                raise ValueError("expected a JSON object")
+        except (OSError, ValueError) as exc:
             print(f"  FAIL: cannot read metadata.json: {exc}\n")
             valid = False
             continue
 
-        loaded = store.get_generation(generation_id)
+        try:
+            loaded = store.get_generation(generation_id)
+        except ValueError as exc:
+            print(f"  FAIL: invalid generation ID {generation_id!r}: {exc}\n")
+            valid = False
+            continue
         if loaded is None:
             print("  FAIL: FilesystemArtifactStore rejected this entry")
             print(f"  directory ID: {generation_id!r}")
@@ -45,21 +52,19 @@ def check_history(artifact_root: Path) -> bool:
             valid = False
             continue
 
+        audio_name = _stored_audio_name(raw_metadata.get("audio_path"))
         expected_paths = {
             "midi_path": generation_dir / "loop.mid",
-            "audio_path": generation_dir
-            / PureWindowsPath(raw_metadata.get("audio_path") or "loop.mp3").name,
+            "audio_path": generation_dir / audio_name if audio_name else None,
             "messages_path": generation_dir / "messages.json",
         }
         for field_name, expected_path in expected_paths.items():
             stored_path = raw_metadata.get(field_name)
             loaded_path = getattr(loaded, field_name)
-            expected_value = str(expected_path) if field_name == "midi_path" else None
-            if field_name != "midi_path" and expected_path.is_file():
-                expected_value = str(expected_path)
+            exists = expected_path is not None and expected_path.is_file()
+            expected_value = str(expected_path) if exists else None
 
             matches = loaded_path == expected_value
-            exists = expected_path.is_file()
             status = (
                 "PASS" if matches and (exists or field_name != "midi_path") else "FAIL"
             )

@@ -170,6 +170,10 @@ under a new UTC timestamp name, such as `loop-20261120_153012_123456.mp3`, so
 apps that serve generation folders directly get a new URL for every re-render
 and browsers do not replay cached audio. Always read the current file from the
 returned `audio_path`, which can also point to an existing `loop.mp3`.
+When calling `midi_to_mp3()` directly, choose an output path distinct from
+the input MIDI file. Core raises `AudioRenderingError` if both refer to the
+same file.
+
 Core records
 `soundfont` by file name, so passing a full path keeps the directory out of
 `metadata.json`:

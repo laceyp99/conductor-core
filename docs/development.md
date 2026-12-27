@@ -161,8 +161,11 @@ and can incur charges.
   generates a single loop.
 - [`generate_midi_efforts.py`](https://github.com/laceyp99/conductor-core/blob/main/scripts/generate_midi_efforts.py)
   runs one generation per advertised effort concurrently for the same prompt.
+  Duplicate effort names stop the script before it sends any requests.
 - [`generate_variations.py`](https://github.com/laceyp99/conductor-core/blob/main/scripts/generate_variations.py)
   requests 2–8 loop alternatives in a single provider call.
+  If the entire batch fails, the command prints recoverable loops and exits
+  with status 1. A partial batch still exits successfully.
 
 All three default to Google's `gemini-4-hydrogen`. To change providers, pass
 the model ID and `--provider` together, for example

@@ -32,7 +32,14 @@ from types import TracebackType
 from typing import Annotated, Literal, Optional, TextIO, TypeVar
 from uuid import uuid4
 
-from pydantic import BaseModel, ConfigDict, Field, JsonValue, PrivateAttr
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    JsonValue,
+    PrivateAttr,
+    field_validator,
+)
 
 from conductor_core.errors import AudioCommitRecoveryError, AudioUpdateInProgressError
 from conductor_core.paths import resolve_default_artifact_root
@@ -246,6 +253,17 @@ class VariationHistoryManifest(_VariationHistoryContract):
     cost: Annotated[float, Field(strict=True, ge=0, allow_inf_nan=False)] | None = None
     generation_ids: tuple[NonblankString, ...]
     save_outcomes: dict[str, Literal["saved", "failed"]] = Field(default_factory=dict)
+
+    @field_validator("generation_ids")
+    @classmethod
+    def _validate_generation_ids(cls, ids: tuple[str, ...]) -> tuple[str, ...]:
+        if not ids:
+            raise ValueError(
+                "generation ID count must match the variations being saved"
+            )
+        if len(set(ids)) != len(ids):
+            raise ValueError("variation generation IDs must be unique")
+        return ids
 
 
 class VariationHistoryRecord(_VariationHistoryContract):
@@ -619,8 +637,6 @@ def _save_variation_history(
     ordered_ids = tuple(generation_ids)
     for generation_id in ordered_ids:
         _validate_generation_id(generation_id)
-    if len(set(ordered_ids)) != len(ordered_ids):
-        raise ValueError("variation generation IDs must be unique")
     allowed_fields = {
         "batch_id",
         "model",
@@ -640,7 +656,7 @@ def _save_variation_history(
     kept_count = manifest.requested_count
     if manifest.received_count is not None:
         kept_count = min(kept_count, manifest.received_count)
-    if not ordered_ids or len(ordered_ids) != kept_count:
+    if len(ordered_ids) != kept_count:
         raise ValueError("generation ID count must match the variations being saved")
 
     _get_variations_dir(artifact_root).mkdir(parents=True, exist_ok=True)
@@ -1051,13 +1067,6 @@ def _finalize_generation(
         ) from exc
 
     if audio_render_succeeded is False:
-        try:
-            os.remove(workspace.audio_path)
-        except FileNotFoundError:
-            pass
-        except OSError as exc:
-            logger.warning("Failed to remove partial audio artifact: %s", exc)
-
         audio_path = None
     else:
         audio_path = _validate_artifact_file(
@@ -1089,6 +1098,15 @@ def _finalize_generation(
     )
 
     _write_metadata_file(workspace.metadata_path, metadata)
+
+    if audio_render_succeeded is False:
+        # The previous metadata may still reference this audio until replacement.
+        try:
+            os.remove(workspace.audio_path)
+        except FileNotFoundError:
+            pass
+        except OSError as exc:
+            logger.warning("Failed to remove partial audio artifact: %s", exc)
 
     logger.info("Finalized generation %s in history", workspace.id)
     _enforce_limit(

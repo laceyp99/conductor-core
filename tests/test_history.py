@@ -379,10 +379,15 @@ def test_finalize_generation_merges_and_deduplicates_protection(tmp_path):
     assert not prior_directories["older"].exists()
 
 
-def test_failed_metadata_replacement_preserves_saved_generation(tmp_path, monkeypatch):
+@pytest.mark.parametrize("with_audio", [False, True])
+def test_failed_metadata_replacement_preserves_saved_generation(
+    tmp_path, monkeypatch, with_audio
+):
     store = history.FilesystemArtifactStore(tmp_path)
     workspace = store.create_generation_workspace()
     Path(workspace.midi_path).write_bytes(b"original midi")
+    if with_audio:
+        Path(workspace.audio_path).write_bytes(b"original audio")
     saved = store.finalize_generation(workspace, **_generation_fields())
     directory = Path(workspace.directory)
     original = {path.name: path.read_bytes() for path in directory.iterdir()}
@@ -395,7 +400,11 @@ def test_failed_metadata_replacement_preserves_saved_generation(tmp_path, monkey
 
     monkeypatch.setattr(os, "replace", deny_metadata_replace)
     with pytest.raises(PermissionError, match="metadata locked"):
-        store.finalize_generation(workspace, **_generation_fields(prompt="changed"))
+        store.finalize_generation(
+            workspace,
+            audio_render_succeeded=False if with_audio else None,
+            **_generation_fields(prompt="changed"),
+        )
 
     assert store.cleanup_generation_workspace(workspace) is False
     assert store.get_generation(workspace.id) == saved

@@ -302,7 +302,7 @@ class GenerationResult:
 
 @dataclass(frozen=True)
 class GenerationFailure:
-    """A paid-for loop that Core could not save. No files or history remain.
+    """A paid-for loop that Core could not save. Cleanup can leave files behind.
 
     Attributes:
         code: "midi_failed" when the loop could not be converted to MIDI, so

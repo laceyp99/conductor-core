@@ -60,7 +60,7 @@ def _raise_google_error(exc: Exception, operation: str) -> NoReturn:
     assert httpx2 is not None
     if isinstance(exc, httpx2.TimeoutException):
         error = ProviderTimeoutError("Google", str(exc), operation=operation)
-    elif isinstance(exc, httpx2.NetworkError):
+    elif isinstance(exc, (httpx2.NetworkError, httpx2.RemoteProtocolError)):
         error = ProviderConnectionError("Google", str(exc), operation=operation)
     elif "API_KEY_INVALID" in _google_error_reasons(exc):
         # Google answers a bad or expired key with 400, not 401.
@@ -100,8 +100,21 @@ def initialize_gemini_client(
             api_key=resolved_api_key,
             http_options=types.HttpOptions(timeout=max(1, round(timeout * 1000))),
         )
-    except (genai_errors.APIError, httpx2.TimeoutException, httpx2.NetworkError) as exc:
+    except (
+        genai_errors.APIError,
+        httpx2.TimeoutException,
+        httpx2.NetworkError,
+        httpx2.RemoteProtocolError,
+    ) as exc:
         _raise_google_error(exc, "client initialization")
+
+
+def _output_token_count(usage: GenerateContentResponseUsageMetadata) -> int | None:
+    candidates = usage.candidates_token_count
+    thoughts = usage.thoughts_token_count
+    if candidates is None and thoughts is None:
+        return None
+    return max(0, candidates or 0) + max(0, thoughts or 0)
 
 
 def calc_cost(model: str, usage: GenerateContentResponseUsageMetadata) -> float:
@@ -109,9 +122,7 @@ def calc_cost(model: str, usage: GenerateContentResponseUsageMetadata) -> float:
     model_info = utils.get_model_info()
     model_cost = model_info["models"]["Google"][model]["cost"]
     prompt_tokens = usage.prompt_token_count or 0
-    output_tokens = (usage.candidates_token_count or 0) + (
-        usage.thoughts_token_count or 0
-    )
+    output_tokens = _output_token_count(usage) or 0
     cached = usage.cached_content_token_count or 0
 
     input_cost = model_cost["input"] / 1000000
@@ -225,6 +236,7 @@ def loop_gen(
             genai_errors.APIError,
             httpx2.TimeoutException,
             httpx2.NetworkError,
+            httpx2.RemoteProtocolError,
         ) as exc:
             _raise_google_error(exc, "request")
     content, thinking_content = process_output(response)
@@ -306,6 +318,7 @@ def variations_gen(
             genai_errors.APIError,
             httpx2.TimeoutException,
             httpx2.NetworkError,
+            httpx2.RemoteProtocolError,
         ) as exc:
             _raise_google_error(exc, "request")
     content, thinking_content = process_output(response)
@@ -318,26 +331,20 @@ def variations_gen(
         messages.append({"role": "assistant", "content": thinking_content})
     messages.append({"role": "assistant", "content": content})
     raw_usage = getattr(response, "usage_metadata", None)
-    prompt_tokens = getattr(raw_usage, "prompt_token_count", None)
-    candidate_tokens = getattr(raw_usage, "candidates_token_count", None)
-    thought_tokens = getattr(raw_usage, "thoughts_token_count", None)
-    output_tokens = (
-        (candidate_tokens or 0) + (thought_tokens or 0)
-        if candidate_tokens is not None or thought_tokens is not None
-        else None
+    if raw_usage is None:
+        return collection, messages, None, None
+
+    prompt_tokens = raw_usage.prompt_token_count
+    if prompt_tokens is not None:
+        prompt_tokens = max(0, prompt_tokens)
+    output_tokens = _output_token_count(raw_usage)
+    usage = VariationUsage(
+        input_tokens=prompt_tokens,
+        output_tokens=output_tokens,
+        total_tokens=(
+            prompt_tokens + output_tokens
+            if prompt_tokens is not None and output_tokens is not None
+            else None
+        ),
     )
-    usage = (
-        VariationUsage(
-            input_tokens=prompt_tokens,
-            output_tokens=output_tokens,
-            total_tokens=(
-                prompt_tokens + output_tokens
-                if prompt_tokens is not None and output_tokens is not None
-                else None
-            ),
-        )
-        if raw_usage is not None
-        else None
-    )
-    cost = calc_cost(model, raw_usage) if raw_usage is not None else None
-    return collection, messages, cost, usage
+    return collection, messages, calc_cost(model, raw_usage), usage

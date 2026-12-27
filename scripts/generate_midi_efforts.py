@@ -50,6 +50,8 @@ def main(argv=None, *, engine=None):
     efforts = model_config.get("effort_options", [])
     if not efforts:
         parser.error(f"{args.model} has no configurable effort levels")
+    if len(set(efforts)) != len(efforts):
+        parser.error(f"{args.model} has duplicate effort levels")
 
     if engine is None:
         # Concurrent generations use separate workspaces. Skip history pruning

@@ -132,4 +132,5 @@ if __name__ == "__main__":
         help="Number of variations, from 2 to 8 (default: %(default)s)",
     )
     add_render_audio_argument(parser, default=RENDER_AUDIO)
-    main(**vars(parser.parse_args()))
+    if main(**vars(parser.parse_args())).status == "failed":
+        raise SystemExit(1)

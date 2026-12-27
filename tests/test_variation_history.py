@@ -409,6 +409,8 @@ def test_save_preserves_missing_ids_and_rejects_duplicate_wrong_count_and_unsafe
         pytest.param({"schema_version": 2}, id="unknown-version"),
         pytest.param({"unexpected": True}, id="extra-field"),
         pytest.param({"batch_id": "other"}, id="filename-mismatch"),
+        pytest.param({"generation_ids": ["same", "same"]}, id="duplicate-ids"),
+        pytest.param({"received_count": 0, "generation_ids": []}, id="empty-ids"),
     ],
 )
 def test_strict_manifest_loader_rejects_invalid_manifest(
@@ -419,8 +421,13 @@ def test_strict_manifest_loader_rejects_invalid_manifest(
     store = storage.FilesystemArtifactStore(root)
 
     with caplog.at_level("ERROR", logger="conductor_core.storage"):
+        lookup = store.get_variation_history("bad")
         listing = store.list_variation_history()
 
+    assert lookup.record is None
+    assert [(item.code, item.batch_id) for item in lookup.diagnostics] == [
+        ("manifest_invalid", "bad")
+    ]
     assert listing.records == ()
     assert [(item.code, item.batch_id) for item in listing.diagnostics] == [
         ("manifest_invalid", "bad")
@@ -429,6 +436,18 @@ def test_strict_manifest_loader_rejects_invalid_manifest(
     assert any(
         "Failed to load variation batch bad" in item.message for item in caplog.records
     )
+
+
+def test_partial_manifest_loads_with_only_one_generation_id(tmp_path):
+    store = storage.FilesystemArtifactStore(tmp_path)
+    metadata = {**_metadata(), "received_count": 1}
+    saved = store.save_variation_history(metadata, ["missing"])
+
+    assert saved.manifest.requested_count == 2
+    assert saved.manifest.received_count == 1
+    assert saved.manifest.generation_ids == ("missing",)
+    assert store.get_variation_history("batch-one").record == saved
+    assert store.list_variation_history().records == (saved,)
 
 
 def test_module_level_variation_helpers_use_default_artifact_root(

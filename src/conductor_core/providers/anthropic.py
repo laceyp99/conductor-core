@@ -66,6 +66,27 @@ except ImportError:  # pragma: no cover - exercised only in minimal installs
 
     Anthropic = None
 
+# Supported SDK versions use either HTTPX or its fork. Each is optional.
+try:
+    import httpx
+except ImportError:  # pragma: no cover - depends on the installed extras
+    httpx = None
+
+try:
+    import httpx2
+except ImportError:  # pragma: no cover - depends on the installed extras
+    httpx2 = None
+
+_HTTP_TIMEOUT_ERRORS = tuple(
+    backend.TimeoutException for backend in (httpx, httpx2) if backend is not None
+)
+_HTTP_CONNECTION_ERRORS = tuple(
+    error
+    for backend in (httpx, httpx2)
+    if backend is not None
+    for error in (backend.NetworkError, backend.RemoteProtocolError)
+)
+
 logger = logging.getLogger(__name__)
 
 
@@ -140,9 +161,9 @@ def _raise_anthropic_error(exc: Exception, operation: str) -> NoReturn:
         error = ProviderAuthenticationError("Anthropic", str(exc), operation=operation)
     elif isinstance(exc, RateLimitError):
         error = ProviderRateLimitError("Anthropic", str(exc), operation=operation)
-    elif isinstance(exc, APITimeoutError):
+    elif isinstance(exc, (APITimeoutError, *_HTTP_TIMEOUT_ERRORS)):
         error = ProviderTimeoutError("Anthropic", str(exc), operation=operation)
-    elif isinstance(exc, APIConnectionError):
+    elif isinstance(exc, (APIConnectionError, *_HTTP_CONNECTION_ERRORS)):
         error = ProviderConnectionError("Anthropic", str(exc), operation=operation)
     else:
         error = ProviderRequestError("Anthropic", str(exc), operation=operation)
@@ -428,6 +449,8 @@ def loop_gen(
             APITimeoutError,
             APIConnectionError,
             APIError,
+            *_HTTP_TIMEOUT_ERRORS,
+            *_HTTP_CONNECTION_ERRORS,
         ) as exc:
             _raise_anthropic_error(exc, "stream")
         finally:
@@ -530,6 +553,8 @@ def variations_gen(
             APITimeoutError,
             APIConnectionError,
             APIError,
+            *_HTTP_TIMEOUT_ERRORS,
+            *_HTTP_CONNECTION_ERRORS,
         ) as exc:
             _raise_anthropic_error(exc, "stream")
         finally:

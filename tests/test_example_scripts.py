@@ -148,16 +148,40 @@ def test_generate_variations_prints_recoverable_unsaved_loop(
 ):
     script = load_script("generate_variations")
     loop = unsaved_result.loop
+    batch_result.status = "failed"
     batch_result.failures = (
         VariationFailure(
-            index=1, code="save_failed", loop=loop, message="OSError: disk full"
+            index=0, code="save_failed", loop=loop, message="OSError: disk full"
         ),
     )
     engine.generate_variations.return_value = batch_result
 
-    script.main(engine=engine)
+    assert script.main(engine=engine) is batch_result
 
     output = capsys.readouterr().out
+    assert Loop.model_validate_json(output.splitlines()[-1]) == loop
+
+
+def test_generate_variations_cli_exits_nonzero_after_printing_unsaved_loop(
+    engine, batch_result, unsaved_result, capsys, monkeypatch
+):
+    loop = unsaved_result.loop
+    batch_result.status = "failed"
+    batch_result.failures = (
+        VariationFailure(index=0, code="save_failed", loop=loop, message="disk full"),
+    )
+    engine.generate_variations.return_value = batch_result
+    script = str(SCRIPTS_ROOT / "generate_variations.py")
+    monkeypatch.syspath_prepend(str(SCRIPTS_ROOT))
+    monkeypatch.setattr("conductor_core.LoopGenerationEngine", lambda config: engine)
+    monkeypatch.setattr(sys, "argv", [script])
+
+    with pytest.raises(SystemExit) as error:
+        runpy.run_path(script, run_name="__main__")
+
+    assert error.value.code == 1
+    output = capsys.readouterr().out
+    assert "Variation batch failed" in output
     assert Loop.model_validate_json(output.splitlines()[-1]) == loop
 
 
@@ -219,6 +243,7 @@ def test_example_cli_prints_unicode_warnings_to_legacy_encoding(
 ):
     warning = "Adjusted the F♯ chord."
     midi_result.warnings = (warning,)
+    batch_result.status = "partial"
     batch_result.items = (
         SimpleNamespace(
             index=0,
@@ -295,6 +320,22 @@ def test_effort_sweep_attempts_every_advertised_effort_after_failure(
     assert midi_result.midi_path in output
 
 
+def test_effort_sweep_rejects_duplicate_efforts_before_generation(
+    monkeypatch, capsys, engine
+):
+    monkeypatch.syspath_prepend(str(SCRIPTS_ROOT))
+    script = load_script("generate_midi_efforts")
+    metadata = {"models": {"OpenAI": {"example": {"effort_options": ["low", "low"]}}}}
+    monkeypatch.setattr(script, "get_model_info", lambda: metadata)
+
+    with pytest.raises(SystemExit) as error:
+        script.main(["example", "--provider", "OpenAI"], engine=engine)
+
+    assert error.value.code == 2
+    assert "duplicate effort levels" in capsys.readouterr().err
+    engine.generate.assert_not_called()
+
+
 def test_midi_roundtrip_uses_sixteenth_note_integer_timing(
     tmp_path,
     sample_loop,
@@ -321,8 +362,18 @@ def test_midi_roundtrip_refuses_to_overwrite_input(tmp_path):
         script.roundtrip_midi(midi_path, midi_path)
 
 
-@pytest.mark.parametrize("audio_name", ["loop.mp3", "loop-20261219_153012_123456.mp3"])
-def test_check_copied_history_reports_reconstructed_paths(tmp_path, capsys, audio_name):
+@pytest.mark.parametrize(
+    ("audio_name", "tracked_audio"),
+    [
+        ("loop.mp3", "loop.mp3"),
+        ("loop-20261219_153012_123456.mp3", "loop-20261219_153012_123456.mp3"),
+        ("loop.mp3", None),
+        ("stray.mp3", "stray.mp3"),
+    ],
+)
+def test_check_copied_history_reports_reconstructed_paths(
+    tmp_path, capsys, audio_name, tracked_audio
+):
     script = load_script("check_copied_history")
     root = tmp_path / "copied"
     generation_dir = root / "gen_fixed_id"
@@ -340,7 +391,9 @@ def test_check_copied_history_reports_reconstructed_paths(tmp_path, capsys, audi
         "provider": "OpenAI",
         "temperature": 0.0,
         "midi_path": "C:/old-root/gen_fixed_id/loop.mid",
-        "audio_path": f"C:/old-root/gen_fixed_id/{audio_name}",
+        "audio_path": f"C:/old-root/gen_fixed_id/{tracked_audio}"
+        if tracked_audio is not None
+        else None,
         "messages_path": "C:/old-root/gen_fixed_id/messages.json",
     }
     (generation_dir / "metadata.json").write_text(
@@ -353,6 +406,27 @@ def test_check_copied_history_reports_reconstructed_paths(tmp_path, capsys, audi
     assert "C:/old-root/gen_fixed_id/loop.mid" in output
     assert repr(str(generation_dir / "loop.mid")) in output
     assert output.count("[PASS]") == 3
+
+
+@pytest.mark.parametrize(
+    ("directory", "metadata", "diagnostic"),
+    [
+        ("gen_", b"{}", "invalid generation ID ''"),
+        ("gen_id", b"[]", "expected a JSON object"),
+        ("gen_id", b"\xff", "cannot read metadata.json"),
+    ],
+)
+def test_check_copied_history_reports_invalid_entries(
+    tmp_path, capsys, directory, metadata, diagnostic
+):
+    script = load_script("check_copied_history")
+    generation_dir = tmp_path / directory
+    generation_dir.mkdir()
+    (generation_dir / "metadata.json").write_bytes(metadata)
+
+    assert script.check_history(tmp_path) is False
+    assert "FAIL" in (output := capsys.readouterr().out)
+    assert diagnostic in output
 
 
 def test_model_discovery_formats_packaged_metadata_without_provider_calls(capsys):

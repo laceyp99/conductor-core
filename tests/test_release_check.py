@@ -74,6 +74,15 @@ def test_section_body_rejects_invalid_heading_dates(release_check, capsys, suffi
     assert "[0.8.4] heading needs a valid YYYY-MM-DD date" in capsys.readouterr().err
 
 
+def test_hidden_release_heading_cannot_supply_notes(release_check):
+    hidden = "<!--\n## [0.8.4] - 2026-10-10\n- Draft\n-->\n"
+    assert release_check.section_body(hidden, "0.8.4") is None
+    visible = "## [0.8.4] - 2026-10-10\n- Published\n"
+    assert (
+        release_check.section_body(hidden + visible, "0.8.4").strip() == "- Published"
+    )
+
+
 def test_changelog_gate_rejects_invalid_heading_date(
     release_check, tmp_path, monkeypatch, capsys
 ):

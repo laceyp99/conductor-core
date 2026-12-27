@@ -133,7 +133,8 @@ def greater_than(left: str, right: str) -> bool:
 
 def section_body(text: str, version: str) -> str | None:
     """Return the selected release's notes, rejecting an invalid heading date."""
-    lines = text.splitlines()
+    # A comment can start before a heading and end inside its apparent body.
+    lines = re.sub(r"<!--.*?(?:-->|$)", "", text, flags=re.DOTALL).splitlines()
     found = [
         (index, match)
         for index, line in enumerate(lines)
@@ -155,8 +156,7 @@ def section_body(text: str, version: str) -> str | None:
 
 
 def entry_lines(body: str) -> list[str]:
-    """Return non-empty lines after removing hidden HTML comment blocks."""
-    body = re.sub(r"<!--.*?(?:-->|$)", "", body, flags=re.DOTALL)
+    """Return non-empty lines from the visible section body."""
     return [line.strip() for line in body.splitlines() if line.strip()]
 
 

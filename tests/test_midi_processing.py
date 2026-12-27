@@ -22,6 +22,15 @@ def _note_events_with_absolute_times(midi):
     return events
 
 
+@pytest.mark.parametrize("duration", [0, -1])
+def test_edited_invalid_duration_cannot_leave_a_hanging_note(sample_loop, duration):
+    sample_loop.Bar_1.notes[0].time.duration = duration
+    midi = MidiFile()
+    warnings = loop_to_midi(midi, sample_loop)
+    assert any("invalid duration" in warning for warning in warnings)
+    assert [msg.note for msg in midi.tracks[0] if msg.type == "note_on"] == [64, 67, 71]
+
+
 def test_loop_to_midi_orders_note_off_before_note_on_at_same_tick(
     loop_factory, note_factory
 ):

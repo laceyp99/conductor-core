@@ -1,4 +1,5 @@
 from types import SimpleNamespace
+from typing import TYPE_CHECKING
 from unittest.mock import Mock
 
 import pytest
@@ -9,6 +10,10 @@ pytest.importorskip("ollama")
 pytest.importorskip("openai")
 
 import httpx
+import httpx2
+from anthropic import Anthropic, DefaultHttpxClient
+from google import genai
+from google.genai import types
 
 from conductor_core import (
     EngineConfig,
@@ -53,7 +58,11 @@ HOSTED_PROVIDERS = [
 
 @pytest.mark.parametrize(
     ("error_name", "expected"),
-    [("ReadTimeout", ProviderTimeoutError), ("ConnectError", ProviderConnectionError)],
+    [
+        ("ReadTimeout", ProviderTimeoutError),
+        ("ConnectError", ProviderConnectionError),
+        ("RemoteProtocolError", ProviderConnectionError),
+    ],
 )
 @pytest.mark.parametrize("operation", ["initialize", "loop_gen", "variations_gen"])
 def test_google_normalizes_transport_errors(
@@ -86,6 +95,31 @@ def test_google_normalizes_transport_errors(
     with pytest.raises(expected) as raised:
         call()
     assert raised.value.__cause__ is original
+
+
+@pytest.mark.parametrize("generation", ["loop_gen", "variations_gen"])
+def test_google_sdk_normalizes_server_disconnect(monkeypatch, generation):
+    original = httpx2.RemoteProtocolError("server disconnected")
+
+    def fail(request):
+        raise original
+
+    transport = httpx2.MockTransport(fail)
+    close = Mock(wraps=transport.close)
+    monkeypatch.setattr(transport, "close", close)
+    client = genai.Client(
+        api_key="unused",
+        http_options=types.HttpOptions(client_args={"transport": transport}),
+    )
+    monkeypatch.setattr(google_api, "initialize_gemini_client", lambda **_: client)
+
+    with pytest.raises(ProviderConnectionError) as raised:
+        getattr(google_api, generation)("write a loop", "gemini-3.1-flash-lite")
+
+    assert raised.value.provider == "Google"
+    assert raised.value.operation == "request"
+    assert raised.value.__cause__ is original
+    close.assert_called_once_with()
 
 
 def _patch_client_constructor(monkeypatch, module, client_path, replacement):
@@ -208,6 +242,55 @@ def test_anthropic_stream_normalizes_timeout_error(monkeypatch, generation):
     assert raised.value.__cause__ is original
     assert completion.closed
     client.close.assert_called_once_with()
+
+
+# The minimum supported Anthropic SDK uses HTTPX even when Google installs HTTPX2.
+if TYPE_CHECKING or issubclass(DefaultHttpxClient, httpx2.Client):
+    import httpx2 as anthropic_http
+else:
+    import httpx as anthropic_http
+
+
+@pytest.mark.parametrize("generation", ["loop_gen", "variations_gen"])
+@pytest.mark.parametrize(
+    ("failure", "expected"),
+    [
+        (anthropic_http.ReadTimeout, ProviderTimeoutError),
+        (anthropic_http.ReadError, ProviderConnectionError),
+        (anthropic_http.RemoteProtocolError, ProviderConnectionError),
+    ],
+)
+def test_anthropic_sdk_normalizes_stream_transport_failure(
+    monkeypatch, generation, failure, expected
+):
+    original = failure("interrupted response")
+
+    class InterruptedBody(anthropic_http.SyncByteStream):
+        def __iter__(self):
+            yield b": keepalive\n\n"
+            raise original
+
+    response = anthropic_http.Response(
+        200, headers={"content-type": "text/event-stream"}, stream=InterruptedBody()
+    )
+    client = Anthropic(
+        api_key="unused",
+        http_client=DefaultHttpxClient(
+            transport=anthropic_http.MockTransport(lambda _: response)
+        ),
+    )
+    monkeypatch.setattr(
+        anthropic_api, "initialize_anthropic_client", lambda **_: client
+    )
+
+    with pytest.raises(expected) as raised:
+        getattr(anthropic_api, generation)("write a loop", "claude-sonnet-4-6")
+
+    assert raised.value.provider == "Anthropic"
+    assert raised.value.operation == "stream"
+    assert raised.value.__cause__ is original
+    assert response.is_closed
+    assert client.is_closed()
 
 
 def test_google_request_treats_invalid_api_key_as_authentication_error(monkeypatch):

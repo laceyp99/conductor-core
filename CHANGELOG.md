@@ -8,6 +8,25 @@ while its public API is still in initial development.
 
 ## [Unreleased]
 
+## [0.29.1] - 2026-12-27
+
+### Fixed
+
+- Preserve existing audio when replacing generation metadata fails. Reject empty
+  or duplicate generation IDs in batch history and report malformed copied
+  history entries without stopping the scan.
+- Protect input MIDI files from MP3 output collisions, skip invalid SoundFont
+  directories, and drop edited notes with invalid durations instead of leaving
+  notes playing. Message exports now accept mappings and preserve existing files
+  if JSON serialization fails.
+- Return saved variations with warnings if audio workers cannot start, and
+  report failed progress when loading the variation prompt fails. The updated
+  prompt handles diminished degrees and bass-first chords consistently.
+- Report interrupted Anthropic streams and Google server disconnects through
+  Core's provider errors. Negative Google token counts no longer reduce costs.
+- Reject duplicate effort levels before starting paid examples. The variation
+  command now exits with status 1 after printing a fully failed batch.
+
 ## [0.29.0] - 2026-12-25
 
 ### Added
