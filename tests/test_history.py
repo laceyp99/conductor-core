@@ -297,7 +297,7 @@ def test_mixed_history_returns_utc_and_retains_by_instant_without_rewriting(
         assert metadata_paths[gen_id].read_bytes() == original_bytes[gen_id]
 
 
-def test_finalize_generation_discards_audio_after_reported_render_failure(
+def test_failed_render_omits_audio_without_unlinking_shared_file(
     isolated_history_dir, monkeypatch
 ):
     monkeypatch.setattr(history, "_generate_id", lambda: "fixed_id")
@@ -317,7 +317,7 @@ def test_finalize_generation_discards_audio_after_reported_render_failure(
     assert history.get_generation(workspace.id) == metadata
     assert history.load_history() == [metadata]
     assert metadata.soundfont is None
-    assert not Path(workspace.audio_path).exists()
+    assert Path(workspace.audio_path).read_bytes() == b"partial"
 
 
 def test_finalize_generation_requires_direct_written_midi(
@@ -425,7 +425,9 @@ def test_failed_render_does_not_delete_preview_published_by_retry(
         write_metadata(path, metadata)
         if metadata.audio_path is None:
             audio.write_bytes(b"retry")
-            store.finalize_generation(workspace, **_generation_fields())
+            store.finalize_generation(
+                workspace, audio_render_succeeded=True, **_generation_fields()
+            )
 
     monkeypatch.setattr(history, "_write_metadata_file", publish_then_retry)
     store.finalize_generation(
@@ -435,6 +437,32 @@ def test_failed_render_does_not_delete_preview_published_by_retry(
     assert saved is not None
     assert saved.audio_status == "present"
     assert audio.read_bytes() == b"retry"
+
+
+def test_metadata_retry_cannot_publish_a_failed_render(tmp_path):
+    store = history.FilesystemArtifactStore(tmp_path)
+    workspace = store.create_generation_workspace()
+    Path(workspace.midi_path).write_bytes(b"midi")
+    store.finalize_generation(workspace, **_generation_fields())
+    audio = Path(workspace.audio_path)
+    audio.write_bytes(b"partial")
+    store.finalize_generation(
+        workspace, audio_render_succeeded=False, **_generation_fields()
+    )
+    updated = store.finalize_generation(workspace, **_generation_fields(prompt="new"))
+    assert updated.audio_path is None
+    assert store.get_generation(workspace.id) == updated
+
+    audio.write_bytes(b"complete")
+    store.finalize_generation(
+        workspace,
+        audio_render_succeeded=True,
+        soundfont="piano.sf2",
+        **_generation_fields(),
+    )
+    saved = store.finalize_generation(workspace, **_generation_fields(prompt="edited"))
+    assert saved.audio_path == workspace.audio_path
+    assert saved.soundfont == "piano.sf2"
 
 
 def test_finalize_generation_replaces_hard_linked_metadata_without_overwriting_target(

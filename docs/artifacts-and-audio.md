@@ -231,9 +231,12 @@ disk. A name Core does not write, such as a hand-edited `song.mp3`, is logged
 and ignored, so the generation loads without audio.
 
 For direct calls to `finalize_generation(audio_render_succeeded=False)`, Core
-discards a partial `loop.mp3` before the first save. On a previously saved
-workspace, it leaves that file alone because it may belong to another attempt.
-Use `stage_generation_audio()` for replacement previews.
+records no audio and leaves `loop.mp3` on disk because another writer may
+own it. Omitting the outcome discovers a preview on the first save only.
+Later metadata saves keep the recorded preview. To publish a new direct
+preview, pass `audio_render_succeeded=True` after writing it successfully.
+Prefer `stage_generation_audio()` for replacement previews so each attempt
+has its own temporary file.
 
 `get_generation()` and `load_history()` report `GenerationMetadata.audio_status`
 at load time. Client calls to `model_dump()` and `model_dump_json()` include

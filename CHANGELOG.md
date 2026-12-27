@@ -15,6 +15,9 @@ while its public API is still in initial development.
 - Preserve existing audio when replacing generation metadata fails. Reject empty
   or duplicate generation IDs in batch history and report malformed copied
   history entries without stopping the scan.
+- Failed direct renders now leave the shared MP3 on disk without publishing it.
+  When retrying a direct save, pass `audio_render_succeeded=True` to publish
+  a replacement preview.
 - Protect input MIDI files from MP3 output collisions, skip invalid SoundFont
   directories, and drop edited notes with invalid durations instead of leaving
   notes playing. Message exports now accept mappings and preserve existing files

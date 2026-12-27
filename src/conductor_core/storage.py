@@ -1007,9 +1007,9 @@ def finalize_generation(
         effort: Requested reasoning effort (optional).
         cost: API cost (optional).
         soundfont: SoundFont filename used to render the audio file (optional).
-        audio_render_succeeded: When False, omit audio and discard a partial
-            preview on first save. On retries the shared file may belong to
-            another attempt and is left alone. Otherwise record existing audio.
+        audio_render_succeeded: False omits audio without deleting the shared
+            file. True publishes the direct preview if present. When omitted,
+            discover audio on first save and retain recorded audio on retries.
 
     Returns:
         GenerationMetadata: The persisted metadata.
@@ -1067,7 +1067,12 @@ def _finalize_generation(
         ) from exc
 
     if audio_render_succeeded is False:
+        # Direct writers share loop.mp3. Only staged renders own a disposable file.
         audio_path = None
+    elif audio_render_succeeded is None and os.path.lexists(workspace.metadata_path):
+        previous = _get_generation(artifact_root, workspace.id)
+        audio_path = previous.audio_path if previous else None
+        soundfont = previous.soundfont if previous else None
     else:
         audio_path = _validate_artifact_file(
             workspace.audio_path,
@@ -1096,16 +1101,6 @@ def _finalize_generation(
         messages_path=messages_path,
         soundfont=_soundfont_name(soundfont) if audio_path else None,
     )
-
-    # Only a new workspace owns its partial preview. Once metadata is published,
-    # a retry can replace loop.mp3, so never unlink it after publication.
-    if audio_render_succeeded is False and not os.path.lexists(workspace.metadata_path):
-        try:
-            os.remove(workspace.audio_path)
-        except FileNotFoundError:
-            pass
-        except OSError as exc:
-            logger.warning("Failed to remove partial audio artifact: %s", exc)
 
     _write_metadata_file(workspace.metadata_path, metadata)
 
