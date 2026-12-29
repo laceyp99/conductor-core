@@ -391,6 +391,7 @@ def loop_gen(
     effort: str | None = "low",
     model_capabilities: Mapping[str, Any] | None = None,
     num_ctx: int | None = None,
+    loop_type: type[objects.Loop] = objects.Loop,
 ) -> tuple[objects.Loop, list[ProviderMessage], float]:
     """Generate a MIDI loop using the specified Ollama model and prompt."""
     with closing(
@@ -409,7 +410,7 @@ def loop_gen(
                 client, model, _resolve_host(host_address)
             )
         think = _thinking_option(model_capabilities, use_thinking, effort)
-        response_format = objects.Loop.model_json_schema()
+        response_format = loop_type.model_json_schema()
         options = _chat_options(temp, num_ctx)
         with _ollama_errors("request"):
             completion = client.chat(
@@ -425,7 +426,7 @@ def loop_gen(
     if not content:
         raise ProviderResponseError("Ollama", "did not include generated content.")
 
-    midi_loop = validate_output("Ollama", objects.Loop, content)
+    midi_loop = validate_output("Ollama", loop_type, content)
     thinking = getattr(message, "thinking", None)
     if thinking:
         messages.append({"role": "assistant", "content": thinking})

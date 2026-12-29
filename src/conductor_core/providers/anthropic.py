@@ -374,6 +374,7 @@ def loop_gen(
     api_key: str | None = None,
     system_prompt: str | None = None,
     request_timeout: float | None = None,
+    loop_type: type[objects.Loop] = objects.Loop,
 ) -> tuple[objects.Loop, list[ProviderMessage], float | None]:
     """Generate a MIDI loop using the specified Anthropic model and prompt."""
     if Anthropic is None:
@@ -391,7 +392,7 @@ def loop_gen(
         "messages": [{"role": "user", "content": prompt}],
         "tools": [
             _output_tool(
-                "build_MIDI_loop", "builds a music loop in MIDI format", objects.Loop
+                "build_MIDI_loop", "builds a music loop in MIDI format", loop_type
             )
         ],
         "tool_choice": {
@@ -438,7 +439,7 @@ def loop_gen(
             f"model {model} did not call the build_MIDI_loop tool. "
             f"Response text: {output['text'][:200]}",
         )
-    loop = validate_output("Anthropic", objects.Loop, output["loop"])
+    loop = validate_output("Anthropic", loop_type, output["loop"])
 
     messages: list[ProviderMessage] = [
         {"role": "system", "content": loop_prompt},

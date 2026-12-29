@@ -3,7 +3,7 @@
 Core can generate 2 through 8 ordered alternatives for one musical brief with a
 single provider request. Use the dedicated `VariationGenerationRequest`; it is
 separate from `GenerationRequest` so count and batch prompt behavior remain
-explicit.
+explicit. Every variation is four bars long; `bars` is not available here.
 
 For an editable manual-testing example that can make a real provider request,
 see [`scripts/generate_variations.py`](https://github.com/laceyp99/conductor-core/blob/main/scripts/generate_variations.py).

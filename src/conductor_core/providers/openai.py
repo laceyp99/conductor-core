@@ -182,6 +182,7 @@ def loop_gen(
     api_key: str | None = None,
     system_prompt: str | None = None,
     request_timeout: float | None = None,
+    loop_type: type[objects.Loop] = objects.Loop,
 ) -> tuple[objects.Loop, list[ProviderMessage], float | None]:
     """Generate a MIDI loop using the specified OpenAI model and prompt."""
     if OpenAI is None:
@@ -200,7 +201,7 @@ def loop_gen(
         "model": model,
         "instructions": loop_prompt,
         "input": prompt,
-        "text_format": objects.Loop,
+        "text_format": loop_type,
         "store": False,
     }
 
@@ -227,7 +228,7 @@ def loop_gen(
             _raise_openai_error(exc, "request")
         except ValidationError as exc:
             # The SDK validates the model's JSON against text_format.
-            raise output_error("OpenAI", objects.Loop, exc) from exc
+            raise output_error("OpenAI", loop_type, exc) from exc
 
     if response.output_parsed is None:
         raise ProviderResponseError("OpenAI", "did not include parsed loop content.")

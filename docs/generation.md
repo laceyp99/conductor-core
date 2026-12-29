@@ -31,6 +31,7 @@ flowchart LR
 | `description`	| Nonblank natural-language description of the requested loop. |
 | `provider` | Required keyword argument. Use `"OpenAI"`, `"Anthropic"`, `"Google"`, or `"Ollama"`. |
 | `model` | Model ID registered under the selected hosted provider or installed on the selected Ollama server. |
+| `bars` | Loop length: `4` (default), `8`, or `16`. Keyword-only. See [Loop length](#loop-length). |
 | `temperature` | Finite integer or float from `0.0` through `2.0`; booleans are rejected. |
 | `use_thinking` | Strict boolean reasoning control; `False` selects the model's lowest supported setting. |
 | `effort` | Reasoning effort string or `None`, passed through when `use_thinking=True`. |
@@ -60,6 +61,38 @@ lowercase numerals are minor or diminished. Chord roots use the same spelling as
 the scale notes.
 
 Saved history keeps only the original `description` as the prompt.
+
+### Loop length
+
+Set `bars` to `4`, `8`, or `16`. Other integers raise `ValueError` and other types
+raise `TypeError` before any provider call. Applications can check a value first
+with `validate_loop_bars()`.
+
+```python
+request = GenerationRequest(
+    key="C",
+    scale="major",
+    description="warm neo-soul electric piano",
+    provider="OpenAI",
+    model="gpt-6-sol",
+    bars=8,
+)
+```
+
+`bars` decides the length, even if `description` names a different one. For 8 and
+16 bars, Core ends the message above with the length and asks the model to
+continue through the last bar. Longer loops cost more and take longer.
+
+A model can still stop writing early, most likely when a custom system prompt asks
+for four bars. If no notes start in the second half of an 8- or 16-bar loop, Core
+keeps the loop and adds a message to the result's `warnings`.
+
+The result's `loop.bars` holds every bar in order and `loop.bar_count` gives the
+length. To load saved loop JSON, use the matching class from
+`conductor_core.models.LOOP_TYPES`; loading a longer loop with `Loop` drops the
+bars after the fourth, or fails if a note sustains past it. A single note or chord lasts at most four bars at every length.
+
+[Variations](variations.md) are always four bars.
 
 ### Input Validation
 Both `GenerationRequest` and `VariationGenerationRequest` validate the provider
@@ -286,6 +319,9 @@ exposes this metadata but does not schedule or retry requests from it.
 Set `prompt_override` on `EngineConfig` for every request made by an engine or
 on `GenerationRequest` for one request. Request override takes precedence over
 engine override, which takes precedence over the packaged prompt.
+
+If you use [`bars`](#loop-length), leave the loop length out of a custom prompt or
+start from `conductor_core.music.get_loop_prompt(bars)`, which states the right one.
 
 ## Progress reporting
 

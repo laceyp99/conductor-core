@@ -260,7 +260,8 @@ audio file already deleted.
 ## Direct MIDI utilities
 
 Consumers can convert existing MIDI to Core's four-bar loop model and write it
-back without calling a provider. See
+back without calling a provider. Import reads only the first four bars, so
+re-importing an 8- or 16-bar export loses the rest. See
 [`scripts/midi_loop_roundtrip.py`](https://github.com/laceyp99/conductor-core/blob/main/scripts/midi_loop_roundtrip.py)
 for an
 offline example that normalizes note starts and durations to sixteenth-note

@@ -8,6 +8,19 @@ while its public API is still in initial development.
 
 ## [Unreleased]
 
+## [0.30.0] - 2026-12-29
+
+### Added
+
+- `GenerationRequest.bars` sets the loop length to 4 (default), 8, or 16 bars.
+  Other values are rejected before any provider call, and `validate_loop_bars()`
+  runs the same check. Variations and MIDI import remain four bars.
+- `Loop.bars` returns every bar in order and `Loop.bar_count` gives the length.
+  Longer loops are returned as `Loop8` or `Loop16`, which are subclasses of `Loop`.
+  Code that reads only `Bar_1` through `Bar_4` misses their later bars.
+- Results include a warning when no notes start in the second half of an 8- or
+  16-bar loop.
+
 ## [0.29.0] - 2026-12-25
 
 ### Added

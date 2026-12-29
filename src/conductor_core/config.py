@@ -6,7 +6,7 @@ from math import isfinite
 from pathlib import Path
 from typing import Literal, get_args
 
-from conductor_core.models import Loop
+from conductor_core.models import LOOP_TYPES, Loop, LoopBars
 from conductor_core.music import (
     ENHARMONIC_NOTE_NAMES,
     SCALE_INTERVALS,
@@ -31,6 +31,17 @@ def validate_variation_count(count: int = 4) -> int:
     if not 2 <= count <= 8:
         raise ValueError("count must be between 2 and 8 (inclusive)")
     return count
+
+
+def validate_loop_bars(bars: int = 4) -> LoopBars:
+    """Validate a loop length without coercing booleans or numeric strings."""
+    if type(bars) is not int:
+        raise TypeError(f"Invalid bars {bars!r}. Expected an integer")
+    if bars not in LOOP_TYPES:
+        raise ValueError(
+            f"Invalid bars {bars!r}. Expected one of: {', '.join(map(str, LOOP_TYPES))}"
+        )
+    return bars
 
 
 @dataclass(frozen=True)
@@ -118,9 +129,12 @@ class GenerationRequest:
     render_audio: bool = False
     soundfont_path: str | os.PathLike | None = None
     ollama_num_ctx: int | None = None
+    # Loop length. It decides the length even if the description names another.
+    bars: LoopBars = field(default=4, kw_only=True)
 
     def __post_init__(self) -> None:
         _validate_generation_request_fields(self)
+        validate_loop_bars(self.bars)
 
 
 @dataclass(frozen=True)

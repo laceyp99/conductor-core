@@ -52,12 +52,20 @@ def _user_prompt(request: GenerationRequest | VariationGenerationRequest) -> str
     """Build the provider message with the key's spelled scale notes and triads."""
     notes = ", ".join(music.spell_scale(request.key, request.scale))
     chords = ", ".join(music.spell_triads(request.key, request.scale))
-    return (
+    prompt = (
         f"Key: {request.key} {request.scale}\n"
         f"Scale notes: {notes}\n"
         f"Chords: {chords}\n\n"
         f"{request.description}."
     )
+    if isinstance(request, GenerationRequest) and request.bars != 4:
+        # A description or custom system prompt that names a shorter length
+        # otherwise leaves the remaining bars silent.
+        prompt += (
+            f"\n\nLoop length: {request.bars} bars. This overrides any other length "
+            f"given. Continue the music through bar {request.bars}."
+        )
+    return prompt
 
 
 class LoopGenerationEngine:
@@ -116,7 +124,7 @@ class LoopGenerationEngine:
         system_prompt = (
             request.prompt_override
             or self.config.prompt_override
-            or music.get_loop_prompt()
+            or music.get_loop_prompt(request.bars)
         )
 
         self._emit(progress_callback, "provider_call", "Generating MIDI...")
@@ -131,6 +139,7 @@ class LoopGenerationEngine:
             provider_credentials=self.config.provider_credentials,
             request_timeout=self.config.request_timeout,
             system_prompt=system_prompt,
+            bars=request.bars,
         )
 
         def failure(code: UnsavedLoopCode, error: Exception) -> GenerationFailure:
@@ -149,6 +158,14 @@ class LoopGenerationEngine:
         except Exception as exc:
             logger.exception("Failed to convert the generated loop to MIDI")
             return failure("midi_failed", exc)
+        half = request.bars // 2
+        if request.bars != 4 and not any(
+            bar.notes or bar.chords for bar in provider_result.loop.bars[half:]
+        ):
+            warnings.append(
+                f"No notes start in bars {half + 1}-{request.bars}. Check that your "
+                f"prompts do not ask for a loop shorter than {request.bars} bars."
+            )
 
         workspace = None
         finalized = False

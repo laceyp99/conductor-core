@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 from contextlib import closing
 from typing import TYPE_CHECKING, NoReturn, cast
@@ -156,6 +157,40 @@ def process_output(response: GenerateContentResponse) -> tuple[str, str]:
     return final_result, thinking_content
 
 
+def _bar_list_schema(loop_type: type[objects.Loop]) -> dict[str, object]:
+    """Describe the loop as an open-ended list of bars.
+
+    Gemini rejects 16 named bars, or a fixed-length list of them, as having too
+    many states. An open-ended list works, so Core checks the count afterwards.
+    """
+    return {
+        "$defs": loop_type.model_json_schema()["$defs"],
+        "type": "object",
+        "required": ["bars"],
+        "properties": {
+            "bars": {
+                "type": "array",
+                "description": f"Exactly {loop_type.bar_count} bars, in order",
+                "items": {"$ref": "#/$defs/Bar"},
+            }
+        },
+    }
+
+
+def _name_bars(content: str, loop_type: type[objects.Loop]) -> str:
+    """Convert a complete bar list to the loop's named bars."""
+    try:
+        bars = json.loads(content)["bars"]
+        count = len(bars)
+    except (ValueError, KeyError, TypeError):
+        return content  # Loop validation reports the malformed output.
+    if count != loop_type.bar_count:
+        raise ProviderResponseError(
+            "Google", f"returned {count} bars; expected {loop_type.bar_count}"
+        )
+    return json.dumps({f"Bar_{number}": bar for number, bar in enumerate(bars, 1)})
+
+
 def loop_gen(
     prompt: str,
     model: str,
@@ -165,6 +200,7 @@ def loop_gen(
     api_key: str | None = None,
     system_prompt: str | None = None,
     request_timeout: float | None = None,
+    loop_type: type[objects.Loop] = objects.Loop,
 ) -> tuple[objects.Loop, list[ProviderMessage], float | None]:
     """Generate a MIDI loop using the specified Gemini model and prompt."""
     if genai is None:
@@ -178,10 +214,13 @@ def loop_gen(
     assert httpx2 is not None
     loop_prompt = system_prompt or utils.get_loop_prompt()
 
+    as_list = loop_type.bar_count == 16
     config: GenerateContentConfigDict = {
         "system_instruction": loop_prompt,
         "response_mime_type": "application/json",
-        "response_json_schema": objects.Loop.model_json_schema(),
+        "response_json_schema": (
+            _bar_list_schema(loop_type) if as_list else loop_type.model_json_schema()
+        ),
     }
     if model_config.get("temperature_supported", True):
         config["temperature"] = temp
@@ -228,7 +267,9 @@ def loop_gen(
         ) as exc:
             _raise_google_error(exc, "request")
     content, thinking_content = process_output(response)
-    midi_loop = validate_output("Google", objects.Loop, content)
+    if as_list:
+        content = _name_bars(content, loop_type)
+    midi_loop = validate_output("Google", loop_type, content)
 
     messages: list[ProviderMessage] = [
         {"role": "system", "content": loop_prompt},

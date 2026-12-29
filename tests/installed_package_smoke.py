@@ -27,6 +27,7 @@ expected_public_api = {
     "resolve_conductor_home",
     "resolve_data_dir",
     "resolve_default_artifact_root",
+    "validate_loop_bars",
     "validate_variation_count",
 }
 for name in expected_public_api:

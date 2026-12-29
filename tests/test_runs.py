@@ -4,6 +4,7 @@ import pytest
 
 from conductor_core import ProviderCredentials
 from conductor_core import routing as runs
+from conductor_core.models import Loop
 from conductor_core.provider_types import ProviderMessage
 from conductor_core.providers import anthropic as claude_api
 from conductor_core.providers import google as gemini_api
@@ -224,6 +225,7 @@ def test_generate_midi_routes_to_ollama_even_for_hosted_name(monkeypatch, sample
         model_capabilities={},
         request_timeout=2.5,
         num_ctx=None,
+        loop_type=Loop,
     )
     assert result == runs.LoopProviderResult(
         loop=sample_loop, messages=[], cost=0, provider="Ollama"
@@ -289,6 +291,7 @@ def test_generate_midi_routes_shared_cloud_model_to_selected_provider(
         api_key=expected_key,
         system_prompt="system",
         request_timeout=3.0,
+        loop_type=Loop,
     )
     assert result == runs.LoopProviderResult(
         loop=sample_loop, messages=messages, cost=1.25, provider=provider

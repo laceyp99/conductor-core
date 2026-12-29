@@ -15,6 +15,7 @@ import io
 import sys
 
 from conductor_core import EngineConfig, GenerationRequest, LoopGenerationEngine
+from conductor_core.models import LOOP_TYPES
 
 # --- Edit these values before running the example. ---
 PROVIDER = "Google"
@@ -28,6 +29,7 @@ DESCRIPTION = (
 TEMPERATURE = 0.0
 EFFORT = "low"
 RENDER_AUDIO = False
+BARS = 4
 
 # None uses Conductor Core's packaged default prompt. To customize the system
 # prompt for this request, replace None with text such as the commented example.
@@ -80,6 +82,7 @@ def main(
     model=MODEL,
     effort=EFFORT,
     render_audio=RENDER_AUDIO,
+    bars=BARS,
 ):
     """Run the configured generation and return its result."""
     if engine is None:
@@ -98,6 +101,7 @@ def main(
         prompt_override=PROMPT_OVERRIDE,
         render_audio=render_audio,
         soundfont_path=SOUNDFONT_PATH,
+        bars=bars,
     )
     result = engine.generate(request, progress_callback=report_progress)
     if result.status == "failed":
@@ -131,6 +135,13 @@ if __name__ == "__main__":
         "--effort",
         default=EFFORT,
         help="Model effort level, or off to turn thinking off (default: %(default)s)",
+    )
+    parser.add_argument(
+        "--bars",
+        type=int,
+        choices=LOOP_TYPES,
+        default=BARS,
+        help="Loop length in bars (default: %(default)s)",
     )
     add_render_audio_argument(parser)
     main(**vars(parser.parse_args()))

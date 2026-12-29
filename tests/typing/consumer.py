@@ -41,7 +41,7 @@ def consume(root: Path) -> None:
     store = FilesystemArtifactStore(root, max_generations=None)
     engine = LoopGenerationEngine(EngineConfig(artifact_root=root), store=store)
     request = GenerationRequest(
-        "C", "major", "A melody", "gpt-6-sol", provider="OpenAI"
+        "C", "major", "A melody", "gpt-6-sol", provider="OpenAI", bars=8
     )
     assert_type(request.provider, ProviderId)
     result = engine.generate(request, progress_callback=callback)

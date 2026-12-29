@@ -205,10 +205,11 @@ def loop_gen(
     api_key: str | None = None,
     system_prompt: str | None = None,
     request_timeout: float | None = None,
+    loop_type: type[objects.Loop] = objects.Loop,
 ) -> tuple[objects.Loop, list[ProviderMessage], float | None]:
     """Generate a MIDI loop using the specified OpenRouter model and prompt."""
     loop, messages, cost, _ = _generate(
-        objects.Loop,
+        loop_type,
         prompt,
         model,
         temp,

@@ -34,7 +34,7 @@ succeeds.
 | **Core** | The reusable Python package, not a Conductor UI. |
 | **Consumer** | An application, script, notebook, or service that imports Core. |
 | **Provider** | An OpenAI, Anthropic, Google, Ollama, or OpenRouter integration. |
-| **Loop** | Core's validated, provider-independent four-bar music representation. |
+| **Loop** | Core's validated, provider-independent music representation of 4, 8, or 16 bars. |
 | **Generation workspace** | The persisted files belonging to one generation. |
 | **Audio preview** | Optional MP3 output; MIDI remains the primary generated artifact. |
 

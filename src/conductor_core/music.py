@@ -339,15 +339,19 @@ def get_model_info() -> ModelInfo:
     return deepcopy(_model_info_cache)
 
 
-def get_loop_prompt() -> str:
-    """Load the packaged default loop generation prompt."""
+def get_loop_prompt(bars: int = 4) -> str:
+    """Load the packaged loop generation prompt for a loop of ``bars`` bars."""
     prompt_resource = (
         resources.files("conductor_core.resources")
         .joinpath("prompts")
         .joinpath("loop_gen.txt")
     )
     with prompt_resource.open("r", encoding="utf-8") as prompt_file:
-        return prompt_file.read()
+        prompt = prompt_file.read()
+    if bars != 4:
+        prompt = prompt.replace("bar 4", f"bar {bars}")
+        prompt = prompt.replace("four bars", f"{bars} bars")
+    return prompt
 
 
 def get_variation_prompt() -> str:

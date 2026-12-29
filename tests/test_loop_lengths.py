@@ -1,0 +1,268 @@
+"""Loop lengths sent through the real provider SDKs and exported to MIDI."""
+
+import json
+from types import SimpleNamespace
+
+import pytest
+from mido import MidiFile
+
+from conductor_core import (
+    EngineConfig,
+    GenerationRequest,
+    LoopGenerationEngine,
+    music,
+    routing,
+)
+from conductor_core.errors import ProviderResponseError
+from conductor_core.models import LOOP_TYPES, Loop
+
+MODELS = {
+    "OpenAI": "gpt-6.1-terra",
+    "Google": "gemini-3.8-flash",
+    "Anthropic": "claude-sonnet-5-6",
+}
+
+
+def _payload(bars, last_duration=16):
+    def note(number):
+        return {
+            "pitch": "C",
+            "octave": 4,
+            "velocity": 90,
+            "time": {
+                "start_beat": 1,
+                "duration": last_duration if number == bars else 16,
+            },
+        }
+
+    return json.dumps(
+        {
+            f"Bar_{n}": {"num": n, "chords": [], "notes": [note(n)]}
+            for n in range(1, bars + 1)
+        }
+    )
+
+
+def _reply(provider, payload):
+    """Return the HTTP reply each provider sends for this model output."""
+    if provider == "OpenAI":
+        return {
+            "id": "r",
+            "object": "response",
+            "created_at": 0,
+            "model": "m",
+            "status": "completed",
+            "parallel_tool_calls": True,
+            "tool_choice": "auto",
+            "tools": [],
+            "output": [
+                {
+                    "id": "m",
+                    "type": "message",
+                    "role": "assistant",
+                    "status": "completed",
+                    "content": [
+                        {"type": "output_text", "text": payload, "annotations": []}
+                    ],
+                }
+            ],
+            "usage": {
+                "input_tokens": 1000,
+                "output_tokens": 1000,
+                "total_tokens": 2000,
+                "input_tokens_details": {"cached_tokens": 0},
+                "output_tokens_details": {"reasoning_tokens": 0},
+            },
+        }
+    if provider == "Google":
+        bars = list(json.loads(payload).values())
+        if len(bars) > 8:
+            payload = json.dumps({"bars": bars})
+        return {
+            "candidates": [
+                {"content": {"role": "model", "parts": [{"text": payload}]}}
+            ],
+            "usageMetadata": {
+                "promptTokenCount": 1000,
+                "candidatesTokenCount": 1000,
+                "totalTokenCount": 2000,
+            },
+        }
+    usage = {"input_tokens": 1000, "output_tokens": 1000}
+    events = [
+        {
+            "type": "message_start",
+            "message": {
+                "id": "m",
+                "type": "message",
+                "role": "assistant",
+                "model": "m",
+                "content": [],
+                "stop_reason": None,
+                "stop_sequence": None,
+                "usage": usage,
+            },
+        },
+        {
+            "type": "content_block_start",
+            "index": 0,
+            "content_block": {
+                "type": "tool_use",
+                "id": "t",
+                "name": "build_MIDI_loop",
+                "input": {},
+            },
+        },
+        {
+            "type": "content_block_delta",
+            "index": 0,
+            "delta": {"type": "input_json_delta", "partial_json": payload},
+        },
+        {"type": "content_block_stop", "index": 0},
+        {
+            "type": "message_delta",
+            "delta": {"stop_reason": "tool_use", "stop_sequence": None},
+            "usage": usage,
+        },
+        {"type": "message_stop"},
+    ]
+    return "".join(f"event: {e['type']}\ndata: {json.dumps(e)}\n\n" for e in events)
+
+
+@pytest.fixture
+def generate(monkeypatch, tmp_path):
+    """Run one engine generation against a fake network and record the request."""
+    httpx2 = pytest.importorskip("httpx2")
+    openai = pytest.importorskip("openai")
+    anthropic = pytest.importorskip("anthropic")
+    genai = pytest.importorskip("google.genai")
+    from conductor_core.providers import anthropic as claude_api
+    from conductor_core.providers import google as gemini_api
+    from conductor_core.providers import openai as openai_api
+
+    def run(provider, bars, payload, **options):
+        sent = {}
+
+        def handler(request):
+            sent["body"] = request.content.decode()
+            reply = _reply(provider, payload)
+            if isinstance(reply, str):
+                return httpx2.Response(
+                    200, text=reply, headers={"content-type": "text/event-stream"}
+                )
+            return httpx2.Response(200, json=reply)
+
+        http = httpx2.Client(transport=httpx2.MockTransport(handler))
+        monkeypatch.setattr(
+            openai_api,
+            "initialize_openai_client",
+            lambda **_: openai.OpenAI(api_key="x", http_client=http),
+        )
+        monkeypatch.setattr(
+            claude_api,
+            "initialize_anthropic_client",
+            lambda **_: anthropic.Anthropic(api_key="x", http_client=http),
+        )
+        monkeypatch.setattr(
+            gemini_api,
+            "initialize_gemini_client",
+            lambda **_: genai.Client(
+                api_key="x", http_options=genai.types.HttpOptions(httpx_client=http)
+            ),
+        )
+        engine = LoopGenerationEngine(EngineConfig.from_defaults(tmp_path))
+        request = GenerationRequest(
+            key="C",
+            scale="major",
+            description="test",
+            provider=provider,
+            model=MODELS[provider],
+            use_thinking=True,
+            effort="low",
+            bars=bars,
+            **options,
+        )
+        try:
+            return SimpleNamespace(result=engine.generate(request), error=None, **sent)
+        except ProviderResponseError as exc:
+            return SimpleNamespace(result=None, error=exc, body=sent["body"])
+
+    return run
+
+
+@pytest.mark.parametrize("provider", MODELS)
+@pytest.mark.parametrize("bars", LOOP_TYPES)
+def test_requested_length_survives_request_and_midi_export(generate, provider, bars):
+    run = generate(provider, bars, _payload(bars))
+
+    if (provider, bars) == ("Google", 16):
+        assert "Exactly 16 bars" in run.body
+    else:
+        assert f"Bar_{bars}" in run.body
+    assert f"Bar_{bars + 1}" not in run.body
+    if bars > 4:
+        lowered = run.body.lower()
+        assert not any(
+            text in lowered
+            for text in ("four bar loop", "four-bar loop", "e.g. 1-4)", "bar 4")
+        )
+    midi = MidiFile(run.result.midi_path)
+    assert sum(message.time for message in midi.tracks[0]) == (
+        bars * 4 * midi.ticks_per_beat
+    )
+    notes = [m for m in midi.tracks[0] if m.type == "note_on" and m.velocity]
+    assert len(notes) == bars
+    assert run.result.warnings == []
+
+
+@pytest.mark.parametrize("provider", MODELS)
+def test_note_past_the_end_of_a_long_loop_is_rejected(generate, provider):
+    run = generate(provider, 16, _payload(16, last_duration=17))
+
+    assert "sixteen-bar loop boundary" in str(run.error)
+
+
+@pytest.mark.parametrize("bars", [8, 16])
+def test_long_loop_with_a_silent_second_half_warns(generate, bars):
+    payload = json.loads(_payload(bars))
+    for number in range(bars // 2 + 1, bars + 1):
+        payload[f"Bar_{number}"]["notes"] = []
+
+    run = generate("OpenAI", bars, json.dumps(payload))
+
+    [warning] = run.result.warnings
+    assert f"No notes start in bars {bars // 2 + 1}-{bars}." in warning
+
+
+def test_length_is_stated_even_with_a_custom_system_prompt(generate):
+    run = generate("OpenAI", 16, _payload(16), prompt_override="Write four bars.")
+
+    assert "Loop length: 16 bars." in json.loads(run.body)["input"]
+
+
+@pytest.mark.parametrize("returned", [15, 17])
+def test_gemini_bar_list_must_be_complete(generate, returned):
+    run = generate("Google", 16, _payload(returned))
+
+    assert f"returned {returned} bars; expected 16" in str(run.error)
+
+
+def test_default_request_is_four_bars_and_states_no_length(generate):
+    assert GenerationRequest("C", "major", "x", "gpt-4.1", provider="OpenAI").bars == 4
+    assert LOOP_TYPES[4] is Loop
+    assert "consists of four bars (Loop)" in music.get_loop_prompt()
+
+    run = generate("OpenAI", 4, _payload(4))
+
+    assert "Loop length" not in run.body
+
+
+@pytest.mark.parametrize(
+    ("bars", "error"),
+    [(0, ValueError), (12, ValueError), (True, TypeError), ("8", TypeError)],
+)
+def test_unsupported_length_is_rejected_before_any_provider_call(bars, error):
+    with pytest.raises(error, match="Invalid bars"):
+        GenerationRequest("C", "major", "x", "gpt-4.1", provider="OpenAI", bars=bars)
+    with pytest.raises(error, match="Invalid bars"):
+        routing.generate_midi("gpt-4.1", "x", provider="OpenAI", bars=bars)

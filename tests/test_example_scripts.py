@@ -195,6 +195,8 @@ def test_paid_example_cli_passes_request_options(
         argv.extend(["--count", "3"])
         generate = engine.generate_variations
         generate.return_value = batch_result
+    else:
+        argv.extend(["--bars", "8"])
 
     monkeypatch.syspath_prepend(str(SCRIPTS_ROOT))
     monkeypatch.setattr("conductor_core.LoopGenerationEngine", lambda config: engine)
@@ -209,6 +211,8 @@ def test_paid_example_cli_passes_request_options(
     assert request.render_audio is render_audio
     if name == "generate_variations":
         assert request.count == 3
+    else:
+        assert request.bars == 8
 
 
 @pytest.mark.parametrize(
