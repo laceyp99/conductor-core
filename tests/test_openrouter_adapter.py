@@ -224,3 +224,22 @@ def test_token_limit_error_says_why(server):
 
     with pytest.raises(ProviderResponseError, match="output token limit"):
         generate()
+
+
+@pytest.mark.parametrize("bars", [8, 16])
+def test_longer_loops_are_requested_and_parsed(server, bars):
+    server.output = json.dumps(
+        {f"Bar_{n}": {"num": n, "notes": []} for n in range(1, bars + 1)}
+    )
+
+    result = routing.generate_midi(
+        MODEL,
+        "write a loop",
+        provider="OpenRouter",
+        provider_credentials=CREDENTIALS,
+        bars=bars,
+    )
+
+    assert result.loop.bar_count == bars
+    assert f"Bar_{bars}" in server.body["text"]["format"]["schema"]["required"]
+    assert f"by the end of bar {bars}." in server.body["instructions"]

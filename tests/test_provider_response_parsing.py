@@ -763,6 +763,30 @@ def test_ollama_loop_gen_accepts_missing_thinking(monkeypatch, sample_loop):
     assert cost == 0
 
 
+@pytest.mark.parametrize("bars", [8, 16])
+def test_ollama_loop_gen_requests_and_parses_longer_loops(monkeypatch, bars):
+    payload = {f"Bar_{n}": {"num": n, "notes": []} for n in range(1, bars + 1)}
+    message = SimpleNamespace(content=json.dumps(payload))
+    chat = Mock(return_value=SimpleNamespace(message=message))
+    monkeypatch.setattr(
+        ollama_api,
+        "initialize_ollama_client",
+        lambda host_address=None: SimpleNamespace(close=Mock(), chat=chat),
+    )
+
+    loop, _, _ = ollama_api.loop_gen(
+        "write a loop",
+        "llama3",
+        model_capabilities={"extended_thinking": False},
+        loop_type=objects.LOOP_TYPES[bars],
+    )
+
+    request = chat.call_args.kwargs
+    assert loop.bar_count == bars
+    assert f"Bar_{bars}" in request["format"]["required"]
+    assert f"by the end of bar {bars}." in request["messages"][0]["content"]
+
+
 def test_gemini_loop_gen_omits_unsupported_temperature(monkeypatch):
     request = capture_thinking_request(
         "Google",
