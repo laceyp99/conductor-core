@@ -384,7 +384,7 @@ def loop_gen(
         model, model_config.get("effort_options") or [], use_thinking, effort
     )
 
-    loop_prompt = system_prompt or utils.get_loop_prompt()
+    loop_prompt = system_prompt or utils.get_loop_prompt(loop_type.bar_count)
     api_params: _AnthropicRequest = {
         "model": model,
         "max_tokens": model_config["max_tokens"],

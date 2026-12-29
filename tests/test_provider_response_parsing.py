@@ -451,7 +451,7 @@ def test_claude_loop_gen_omits_cache_control_for_short_system_prompt(
         claude_api, "initialize_anthropic_client", lambda api_key: fake_client
     )
     monkeypatch.setattr(
-        claude_api.utils, "get_loop_prompt", lambda: "short system prompt"
+        claude_api.utils, "get_loop_prompt", lambda _bars: "short system prompt"
     )
     monkeypatch.setattr(claude_api.utils, "save_messages_to_json", _fail_save_messages)
 
@@ -484,7 +484,7 @@ def test_claude_loop_gen_adds_cache_control_for_large_system_prompt(
     monkeypatch.setattr(
         claude_api, "initialize_anthropic_client", lambda api_key: fake_client
     )
-    monkeypatch.setattr(claude_api.utils, "get_loop_prompt", lambda: long_prompt)
+    monkeypatch.setattr(claude_api.utils, "get_loop_prompt", lambda _bars: long_prompt)
     monkeypatch.setattr(claude_api.utils, "save_messages_to_json", _fail_save_messages)
 
     claude_api.loop_gen("write a loop", "claude-sonnet-4-6")
@@ -749,7 +749,9 @@ def test_ollama_loop_gen_accepts_missing_thinking(monkeypatch, sample_loop):
     monkeypatch.setattr(
         ollama_api, "initialize_ollama_client", lambda host_address=None: fake_client
     )
-    monkeypatch.setattr(ollama_api.utils, "get_loop_prompt", lambda: "system prompt")
+    monkeypatch.setattr(
+        ollama_api.utils, "get_loop_prompt", lambda _bars: "system prompt"
+    )
     monkeypatch.setattr(ollama_api.utils, "save_messages_to_json", _fail_save_messages)
 
     midi_loop, messages, cost = ollama_api.loop_gen(
@@ -803,7 +805,9 @@ def test_ollama_loop_gen_rejects_missing_content(monkeypatch):
     monkeypatch.setattr(
         ollama_api, "initialize_ollama_client", lambda host_address=None: fake_client
     )
-    monkeypatch.setattr(ollama_api.utils, "get_loop_prompt", lambda: "system prompt")
+    monkeypatch.setattr(
+        ollama_api.utils, "get_loop_prompt", lambda _bars: "system prompt"
+    )
 
     with pytest.raises(
         ProviderResponseError, match="did not include generated content"

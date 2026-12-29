@@ -216,7 +216,7 @@ def loop_gen(
         use_thinking,
         effort,
         api_key,
-        system_prompt or utils.get_loop_prompt(),
+        system_prompt or utils.get_loop_prompt(loop_type.bar_count),
         request_timeout,
     )
     return loop, messages, cost

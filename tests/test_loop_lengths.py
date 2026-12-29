@@ -140,7 +140,7 @@ def generate(monkeypatch, tmp_path):
     from conductor_core.providers import google as gemini_api
     from conductor_core.providers import openai as openai_api
 
-    def run(provider, bars, payload, **options):
+    def run(provider, bars, payload, *, direct=False, **options):
         sent = {}
 
         def handler(request):
@@ -170,6 +170,11 @@ def generate(monkeypatch, tmp_path):
                 api_key="x", http_options=genai.types.HttpOptions(httpx_client=http)
             ),
         )
+        if direct:
+            result = routing.generate_midi(
+                MODELS[provider], "test", provider=provider, bars=bars
+            )
+            return SimpleNamespace(result=result, error=None, **sent)
         engine = LoopGenerationEngine(EngineConfig.from_defaults(tmp_path))
         request = GenerationRequest(
             key="C",
@@ -245,6 +250,16 @@ def test_gemini_bar_list_must_be_complete(generate, returned):
     run = generate("Google", 16, _payload(returned))
 
     assert f"returned {returned} bars; expected 16" in str(run.error)
+
+
+@pytest.mark.parametrize("provider", MODELS)
+@pytest.mark.parametrize("bars", [8, 16])
+def test_direct_routing_defaults_to_a_prompt_for_the_length(generate, provider, bars):
+    run = generate(provider, bars, _payload(bars), direct=True)
+
+    assert run.result.loop.bar_count == bars
+    assert f"consists of {bars} bars (Loop)" in run.body
+    assert f"by the end of bar {bars}." in run.body
 
 
 def test_default_request_is_four_bars_and_states_no_length(generate):

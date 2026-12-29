@@ -19,7 +19,6 @@ from conductor_core.chords import ChordQuality, _expand_chord
 
 SIXTEENTHS_PER_BAR = 16
 BARS_PER_LOOP = 4
-SIXTEENTHS_PER_LOOP = SIXTEENTHS_PER_BAR * BARS_PER_LOOP
 
 # Durations are deliberately a different vocabulary from positions.  A note may
 # start only within its bar (1-16), but it may sustain for any part of the

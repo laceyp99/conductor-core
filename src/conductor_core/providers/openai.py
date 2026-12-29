@@ -191,7 +191,7 @@ def loop_gen(
     effort_options = model_config.get("effort_options") or []
     effort = _resolve_discrete_effort(model, effort_options, use_thinking, effort)
 
-    loop_prompt = system_prompt or utils.get_loop_prompt()
+    loop_prompt = system_prompt or utils.get_loop_prompt(loop_type.bar_count)
     messages: list[ProviderMessage] = [
         {"role": "system", "content": loop_prompt},
         {"role": "user", "content": prompt},

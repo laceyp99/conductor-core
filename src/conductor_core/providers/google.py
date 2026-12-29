@@ -212,7 +212,7 @@ def loop_gen(
     assert types is not None
     assert genai_errors is not None
     assert httpx2 is not None
-    loop_prompt = system_prompt or utils.get_loop_prompt()
+    loop_prompt = system_prompt or utils.get_loop_prompt(loop_type.bar_count)
 
     as_list = loop_type.bar_count == 16
     config: GenerateContentConfigDict = {

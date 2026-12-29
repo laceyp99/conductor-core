@@ -21,6 +21,11 @@ while its public API is still in initial development.
 - Results include a warning when no notes start in the second half of an 8- or
   16-bar loop.
 
+### Removed
+
+- `conductor_core.models.SIXTEENTHS_PER_LOOP`, which was only right for four bars. Use
+  `loop.bar_count * SIXTEENTHS_PER_BAR`.
+
 ## [0.29.0] - 2026-12-25
 
 ### Added

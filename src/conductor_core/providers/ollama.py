@@ -400,7 +400,7 @@ def loop_gen(
             **({"timeout": request_timeout} if request_timeout is not None else {}),
         )
     ) as client:
-        loop_prompt = system_prompt or utils.get_loop_prompt()
+        loop_prompt = system_prompt or utils.get_loop_prompt(loop_type.bar_count)
         messages: list[ProviderMessage] = [
             {"role": "system", "content": loop_prompt},
             {"role": "user", "content": prompt},
