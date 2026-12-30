@@ -121,10 +121,19 @@ def test_fenced_examples_do_not_change_release_boundaries(release_check, marker)
     assert release_check.section_body(text, "0.8.4") == notes
 
 
-@pytest.mark.parametrize("example", ["```<!--``` is literal", "    <!--", "\t<!--"])
+@pytest.mark.parametrize(
+    "example",
+    ["```<!--``` is literal", "    <!--", "\t<!--", " \t<!--", "  \t<!--", "   \t<!--"],
+)
 def test_code_example_cannot_hide_next_release(release_check, example):
     text = f"## [Unreleased]\n\n{example}\n\n## [0.8.4] - 2026-10-10\n- Published"
     assert release_check.section_body(text, "0.8.4") == "- Published"
+
+
+def test_release_notes_keep_first_example_indented(release_check):
+    notes = "    <!--\n\n- Published"
+    text = f"## [0.8.4] - 2026-10-10\n\n{notes}\n\n## [0.8.3] - 2026-10-09"
+    assert release_check.section_body(text, "0.8.4") == notes
 
 
 def test_changelog_gate_rejects_invalid_heading_date(

@@ -154,7 +154,7 @@ def section_body(text: str, version: str) -> str | None:
         if in_comment:
             _, end, line = line.partition("-->")
             in_comment = not end
-        elif line.startswith(("    ", "\t")):
+        elif line.expandtabs(4).startswith("    "):
             continue
         elif opening := re.fullmatch(r" {0,3}(?:(`{3,})[^`]*|(~{3,}).*)", line):
             marker = opening[1] or opening[2]
@@ -182,7 +182,8 @@ def section_body(text: str, version: str) -> str | None:
         except ValueError:
             fail(f"{CHANGELOG_PATH} [{version}] heading needs a valid YYYY-MM-DD date.")
         end = found[position + 1][0] if position + 1 < len(found) else len(lines)
-        return "\n".join(lines[start + 1 : end])
+        # Leading spaces can make the first line a Markdown code example.
+        return "\n".join(lines[start + 1 : end]).strip("\n")
     return None
 
 
