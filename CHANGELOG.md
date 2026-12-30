@@ -8,7 +8,7 @@ while its public API is still in initial development.
 
 ## [Unreleased]
 
-## [0.29.1] - 2026-12-27
+## [0.30.1] - 2026-12-30
 
 ### Fixed
 
@@ -25,10 +25,56 @@ while its public API is still in initial development.
 - Return saved variations with warnings if audio workers cannot start, and
   report failed progress when loading the variation prompt fails. The updated
   prompt handles diminished degrees and bass-first chords consistently.
-- Report interrupted Anthropic streams and Google server disconnects through
-  Core's provider errors. Negative Google token counts no longer reduce costs.
+- Negative Google token counts no longer reduce costs.
 - Reject duplicate effort levels before starting paid examples. The variation
   command now exits with status 1 after printing a fully failed batch.
+
+## [0.30.0] - 2026-12-29
+
+### Fixed
+
+- Google requests now raise `ProviderConnectionError` when the server closes the
+  connection early, a proxy fails, a compressed reply is corrupted, or redirects
+  never end, instead of a raw `httpx2` error.
+- Claude requests now raise `ProviderConnectionError` when the connection drops
+  mid-reply or a compressed reply is corrupted, and `ProviderTimeoutError` when
+  the reply stalls, instead of raw `httpx` or `httpx2` errors.
+- Google, OpenAI, and OpenRouter requests now raise `ProviderResponseError` when
+  a reply is not readable JSON, instead of a raw `JSONDecodeError` or
+  `UnicodeDecodeError`. Claude requests do the same when an event in the streamed
+  reply is not readable JSON or is not a JSON object.
+- OpenAI and OpenRouter requests now raise `ProviderResponseError` when a
+  successful reply is a web page, is not a JSON object, or has no output, instead
+  of a raw `AttributeError` or `TypeError`.
+
+### Changed
+
+- The `anthropic` and `providers` extras now require `anthropic>=2.17.0`, the
+  first version that reports mid-reply connection failures as SDK errors.
+  Projects that pin an older version must upgrade it.
+- The `openai` and `providers` extras now require `openai>=3.12.0`, the first
+  version that accepts a reply with no output. OpenRouter hosts can send one when
+  they fail.
+- With `anthropic` 2.19.0 or newer and no `request_timeout`, a Claude reply that
+  sends nothing for 5 minutes times out. It was 10 minutes before.
+
+## [0.29.1] - 2026-12-25
+
+### Fixed
+
+- On Windows, reading history while Core saves audio for the same generation no
+  longer drops the new audio preview or hides the generation from that read when
+  the clash is brief. Core now tries a locked `metadata.json` or batch manifest up
+  to five times, waiting about 15 ms in total, before it reports the original
+  `PermissionError`.
+- On Windows, deleting a generation while one of its files is open no longer
+  removes only some of its files. `delete_generation()` returns `False` and leaves
+  the generation complete. If Core removes a generation from history but cannot
+  delete its files, it returns `True`, logs a warning with their location, and
+  tries again on the next delete.
+- With `max_generations` set, parallel saves to the same folder no longer report
+  `save_failed` for a loop that was saved. This happened when two saves removed
+  the same old generation at once. Core now logs a warning instead.
 
 ## [0.29.0] - 2026-12-25
 

@@ -6,6 +6,7 @@ import logging
 import os
 from collections.abc import Iterable, Mapping
 from contextlib import closing
+from json import JSONDecodeError
 from typing import TYPE_CHECKING, Any, Literal, NoReturn, NotRequired, cast
 
 from pydantic import BaseModel
@@ -33,7 +34,7 @@ from conductor_core.errors import (
     ProviderTimeoutError,
 )
 from conductor_core.provider_types import ProviderMessage
-from conductor_core.providers._output import validate_output
+from conductor_core.providers._output import unreadable_reply_error, validate_output
 from conductor_core.providers._reasoning import _resolve_discrete_effort
 from conductor_core.providers._variations import VariationCollection
 from conductor_core.variations import VariationUsage
@@ -65,27 +66,6 @@ except ImportError:  # pragma: no cover - exercised only in minimal installs
         pass
 
     Anthropic = None
-
-# Supported SDK versions use either HTTPX or its fork. Each is optional.
-try:
-    import httpx
-except ImportError:  # pragma: no cover - depends on the installed extras
-    httpx = None
-
-try:
-    import httpx2
-except ImportError:  # pragma: no cover - depends on the installed extras
-    httpx2 = None
-
-_HTTP_TIMEOUT_ERRORS = tuple(
-    backend.TimeoutException for backend in (httpx, httpx2) if backend is not None
-)
-_HTTP_CONNECTION_ERRORS = tuple(
-    error
-    for backend in (httpx, httpx2)
-    if backend is not None
-    for error in (backend.NetworkError, backend.RemoteProtocolError)
-)
 
 logger = logging.getLogger(__name__)
 
@@ -161,9 +141,9 @@ def _raise_anthropic_error(exc: Exception, operation: str) -> NoReturn:
         error = ProviderAuthenticationError("Anthropic", str(exc), operation=operation)
     elif isinstance(exc, RateLimitError):
         error = ProviderRateLimitError("Anthropic", str(exc), operation=operation)
-    elif isinstance(exc, (APITimeoutError, *_HTTP_TIMEOUT_ERRORS)):
+    elif isinstance(exc, APITimeoutError):
         error = ProviderTimeoutError("Anthropic", str(exc), operation=operation)
-    elif isinstance(exc, (APIConnectionError, *_HTTP_CONNECTION_ERRORS)):
+    elif isinstance(exc, APIConnectionError):
         error = ProviderConnectionError("Anthropic", str(exc), operation=operation)
     else:
         error = ProviderRequestError("Anthropic", str(exc), operation=operation)
@@ -324,6 +304,11 @@ def process_streaming_response(
     active_tool_index: int | None = None
 
     for chunk in completion:
+        # The SDK passes through events that are not JSON objects, such as null.
+        if not hasattr(chunk, "type"):
+            raise ProviderResponseError(
+                "Anthropic", "contains a stream event that is not a JSON object."
+            )
         if chunk.type == "message_start":
             if hasattr(chunk, "message") and hasattr(chunk.message, "usage"):
                 apply_usage(chunk.message.usage)
@@ -449,10 +434,10 @@ def loop_gen(
             APITimeoutError,
             APIConnectionError,
             APIError,
-            *_HTTP_TIMEOUT_ERRORS,
-            *_HTTP_CONNECTION_ERRORS,
         ) as exc:
             _raise_anthropic_error(exc, "stream")
+        except (JSONDecodeError, UnicodeDecodeError) as exc:
+            raise unreadable_reply_error("Anthropic", exc) from exc
         finally:
             completion.close()
     if not output["loop"]:
@@ -553,10 +538,10 @@ def variations_gen(
             APITimeoutError,
             APIConnectionError,
             APIError,
-            *_HTTP_TIMEOUT_ERRORS,
-            *_HTTP_CONNECTION_ERRORS,
         ) as exc:
             _raise_anthropic_error(exc, "stream")
+        except (JSONDecodeError, UnicodeDecodeError) as exc:
+            raise unreadable_reply_error("Anthropic", exc) from exc
         finally:
             completion.close()
     if not output["loop"]:

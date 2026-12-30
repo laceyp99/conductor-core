@@ -107,8 +107,8 @@ jobs:
       - name: Test import boundary and core behavior
         run: .venv-minimal/bin/python -m pytest -q
 
-  windows-storage:
-    name: Storage security (Windows, Python 3.12)
+  windows-tests:
+    name: Locked tests (Windows, Python 3.12)
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -130,5 +130,5 @@ jobs:
           if ($pytestOutput -match "SKIPPED") {
             throw "The Windows directory-symlink security test was skipped."
           }
-      - name: Test Windows storage behavior
-        run: uv run --locked --all-extras --python 3.12 pytest -q tests/test_history.py tests/test_paths.py tests/test_audio_commit.py
+      - name: Test
+        run: uv run --locked --all-extras --python 3.12 pytest -q
