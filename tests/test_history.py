@@ -402,6 +402,82 @@ def test_failed_metadata_replacement_preserves_saved_generation(tmp_path, monkey
     assert {path.name: path.read_bytes() for path in directory.iterdir()} == original
 
 
+def _lock_metadata(monkeypatch, function, *, failures, error=PermissionError):
+    """Fail the first metadata reads or replacements and record the retry waits."""
+    module, name = (os, "replace") if function == "replace" else (history, "open")
+    real = os.replace if function == "replace" else open
+    waits = []
+    calls = []
+
+    def locked(*args, **kwargs):
+        path = args[1] if function == "replace" else args[0]
+        if Path(path).name == "metadata.json":
+            calls.append(path)
+            if len(calls) <= failures:
+                raise error("metadata locked")
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(history.time, "sleep", waits.append)
+    monkeypatch.setattr(module, name, locked, raising=False)
+    return calls, waits
+
+
+def test_metadata_read_recovers_from_brief_lock(tmp_path, monkeypatch, caplog):
+    store = history.FilesystemArtifactStore(tmp_path)
+    workspace = store.create_generation_workspace()
+    Path(workspace.midi_path).write_bytes(b"midi")
+    saved = store.finalize_generation(workspace, **_generation_fields())
+
+    _, waits = _lock_metadata(monkeypatch, "open", failures=4)
+
+    assert store.load_history() == [saved]
+    assert waits == [0.001, 0.002, 0.004, 0.008]
+    assert caplog.text == ""
+
+
+@pytest.mark.parametrize(
+    ("error", "expected_calls"), [(PermissionError, 5), (FileNotFoundError, 1)]
+)
+def test_unreadable_metadata_stops_retrying(
+    tmp_path, monkeypatch, error, expected_calls
+):
+    store = history.FilesystemArtifactStore(tmp_path)
+    workspace = store.create_generation_workspace()
+    Path(workspace.midi_path).write_bytes(b"midi")
+    store.finalize_generation(workspace, **_generation_fields())
+
+    calls, _ = _lock_metadata(monkeypatch, "open", failures=99, error=error)
+
+    assert store.load_history() == []
+    assert len(calls) == expected_calls
+
+
+def test_retention_counts_briefly_locked_generation(isolated_history_dir, monkeypatch):
+    for gen_id, day in (("older", 1), ("newer", 2)):
+        _write_generation_metadata(
+            isolated_history_dir,
+            gen_id=gen_id,
+            timestamp=datetime(2026, 1, day, tzinfo=UTC),
+        )
+    _lock_metadata(monkeypatch, "open", failures=4)
+
+    history._enforce_limit(isolated_history_dir, max_generations=1)
+
+    assert [path.name for path in isolated_history_dir.iterdir()] == ["gen_newer"]
+
+
+def test_finalize_recovers_from_brief_metadata_lock(tmp_path, monkeypatch):
+    store = history.FilesystemArtifactStore(tmp_path)
+    workspace = store.create_generation_workspace()
+    Path(workspace.midi_path).write_bytes(b"midi")
+    calls, _ = _lock_metadata(monkeypatch, "replace", failures=4)
+
+    saved = store.finalize_generation(workspace, **_generation_fields())
+
+    assert len(calls) == 5
+    assert store.get_generation(workspace.id) == saved
+
+
 def test_finalize_generation_replaces_hard_linked_metadata_without_overwriting_target(
     tmp_path, monkeypatch
 ):
@@ -843,24 +919,160 @@ def test_enforce_limit_counts_generation_missing_midi(
     assert {path.name for path in isolated_history_dir.iterdir()} == {"gen_newer"}
 
 
+@pytest.mark.parametrize("locked_step", ["rename", "rmtree"])
+def test_delete_recovers_from_brief_lock(tmp_path, monkeypatch, locked_step):
+    store = history.FilesystemArtifactStore(tmp_path)
+    finalize_generation(store, "busy", monkeypatch)
+    module = os if locked_step == "rename" else shutil
+    real = getattr(module, locked_step)
+    failures = iter([PermissionError("reader active")] * 4)
+
+    def lock(*args, **kwargs):
+        for failure in failures:
+            raise failure
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(history.time, "sleep", lambda seconds: None)
+    monkeypatch.setattr(module, locked_step, lock)
+
+    assert store.delete_generation("busy") is True
+    assert next(failures, None) is None
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_delete_keeps_locked_generation_complete(tmp_path, monkeypatch):
+    store = history.FilesystemArtifactStore(tmp_path)
+    saved = finalize_generation(store, "locked", monkeypatch)
+    directory = Path(saved.midi_path).parent
+    original = {path.name: path.read_bytes() for path in directory.iterdir()}
+
+    def deny(source, destination):
+        raise PermissionError("generation locked")
+
+    monkeypatch.setattr(history.time, "sleep", lambda seconds: None)
+    monkeypatch.setattr(os, "rename", deny)
+
+    assert store.delete_generation("locked") is False
+    assert store.load_history() == [saved]
+    assert {path.name: path.read_bytes() for path in directory.iterdir()} == original
+
+
+def test_delete_reports_files_it_could_not_remove(tmp_path, monkeypatch, caplog):
+    store = history.FilesystemArtifactStore(tmp_path)
+    finalize_generation(store, "leftover", monkeypatch)
+
+    def deny(path, **kwargs):
+        raise PermissionError("file locked")
+
+    monkeypatch.setattr(history.time, "sleep", lambda seconds: None)
+    monkeypatch.setattr(shutil, "rmtree", deny)
+
+    assert store.delete_generation("leftover") is True
+    assert store.load_history() == []
+    (leftover,) = tmp_path.iterdir()
+    assert str(leftover) in caplog.text
+
+
+@pytest.mark.parametrize("cleanup", ["delete", "retention", "clear"])
+def test_later_cleanup_clears_files_left_by_earlier_delete(
+    isolated_history_dir, monkeypatch, cleanup
+):
+    store = history.FilesystemArtifactStore(isolated_history_dir)
+    for gen_id in ("first", "second", "third"):
+        finalize_generation(store, gen_id, monkeypatch)
+    unrelated = isolated_history_dir / ".deleting-notes"
+    unrelated.mkdir()
+
+    def deny(path, **kwargs):
+        raise PermissionError("file locked")
+
+    with monkeypatch.context() as locked:
+        locked.setattr(history.time, "sleep", lambda seconds: None)
+        locked.setattr(shutil, "rmtree", deny)
+        store.delete_generation("first")
+    assert len(list(isolated_history_dir.glob(".deleting-*"))) == 2
+
+    if cleanup == "delete":
+        store.delete_generation("second")
+    elif cleanup == "retention":
+        history._enforce_limit(isolated_history_dir, max_generations=1)
+    else:
+        history.clear_history()
+
+    assert list(isolated_history_dir.glob(".deleting-*")) == [unrelated]
+
+
+@pytest.mark.parametrize("metadata_locked", [False, True])
+def test_overlapping_delete_warns_only_about_remaining_files(
+    tmp_path, monkeypatch, caplog, metadata_locked
+):
+    store = history.FilesystemArtifactStore(tmp_path)
+    finalize_generation(store, "shared", monkeypatch)
+    real_unlink = os.unlink
+
+    def lose_race(path, **kwargs):
+        if metadata_locked and Path(path).name == "metadata.json":
+            raise PermissionError("metadata locked")
+        real_unlink(path, **kwargs)
+        raise FileNotFoundError(path)
+
+    monkeypatch.setattr(history.time, "sleep", lambda seconds: None)
+    monkeypatch.setattr(os, "unlink", lose_race)
+
+    assert store.delete_generation("shared") is True
+    assert ("could not remove" in caplog.text) is metadata_locked
+    assert bool(list(tmp_path.iterdir())) is metadata_locked
+
+
 def test_retention_delete_failure_preserves_new_and_locked_generations(
     tmp_path, monkeypatch, caplog
 ):
     store = history.FilesystemArtifactStore(tmp_path, max_generations=1)
     locked = finalize_generation(store, "locked", monkeypatch)
-    real_rmtree = shutil.rmtree
+    real_rename = os.rename
 
-    def deny_locked(path, *args, **kwargs):
-        if Path(path) == Path(locked.midi_path).parent:
+    def deny_locked(source, destination):
+        if Path(source) == Path(locked.midi_path).parent:
             raise PermissionError("generation locked")
-        return real_rmtree(path, *args, **kwargs)
+        return real_rename(source, destination)
 
-    monkeypatch.setattr(shutil, "rmtree", deny_locked)
+    monkeypatch.setattr(os, "rename", deny_locked)
     new = finalize_generation(store, "new", monkeypatch)
 
     assert "generation locked" in caplog.text
     assert store.get_generation("locked") == locked
     assert store.get_generation("new") == new
+
+
+def test_save_succeeds_when_parallel_save_removes_same_old_generation(
+    tmp_path, monkeypatch, caplog
+):
+    store = history.FilesystemArtifactStore(tmp_path, max_generations=1)
+    old = finalize_generation(store, "old", monkeypatch)
+    old_directory = Path(old.midi_path).parent
+    load_candidates = history._load_retention_candidates
+    real_realpath = os.path.realpath
+
+    def load_then_lose_race(root):
+        candidates = load_candidates(root)
+        # Windows can resolve a directory to the name a parallel delete gave it.
+        monkeypatch.setattr(
+            os.path,
+            "realpath",
+            lambda path, **kwargs: (
+                str(tmp_path / ".deleting-other")
+                if Path(path) == old_directory
+                else real_realpath(path, **kwargs)
+            ),
+        )
+        return candidates
+
+    monkeypatch.setattr(history, "_load_retention_candidates", load_then_lose_race)
+
+    new = finalize_generation(store, "new", monkeypatch)
+
+    assert store.get_generation("new") == new
+    assert "Could not remove old generation old" in caplog.text
 
 
 def test_enforce_limit_does_not_delete_active_workspace(tmp_path, monkeypatch):
