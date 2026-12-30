@@ -154,10 +154,13 @@ class VariationGenerationRequest:
     render_audio: bool = False
     soundfont_path: str | os.PathLike | None = None
     ollama_num_ctx: int | None = None
+    # Length of every variation, as in GenerationRequest.
+    bars: LoopBars = field(default=4, kw_only=True)
 
     def __post_init__(self) -> None:
         _validate_generation_request_fields(self)
         validate_variation_count(self.count)
+        validate_loop_bars(self.bars)
 
 
 def _cloud_model_config(

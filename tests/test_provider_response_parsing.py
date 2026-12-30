@@ -787,6 +787,19 @@ def test_ollama_loop_gen_requests_and_parses_longer_loops(monkeypatch, bars):
     assert f"Bar_{bars}" in request["format"]["required"]
     assert f"by the end of bar {bars}." in request["messages"][0]["content"]
 
+    message.content = json.dumps({"variations": [payload, payload]})
+    collection, *_ = ollama_api.variations_gen(
+        "write loops",
+        "llama3",
+        model_capabilities={"extended_thinking": False},
+        loop_type=objects.LOOP_TYPES[bars],
+    )
+
+    request = chat.call_args.kwargs
+    assert [loop.bar_count for loop in collection.variations] == [bars, bars]
+    assert f"Bar_{bars}" in request["format"]["$defs"][f"Loop{bars}"]["required"]
+    assert f"beyond the end of bar {bars}." in request["messages"][0]["content"]
+
 
 def test_gemini_loop_gen_omits_unsupported_temperature(monkeypatch):
     request = capture_thinking_request(

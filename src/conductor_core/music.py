@@ -354,15 +354,27 @@ def get_loop_prompt(bars: int = 4) -> str:
     return prompt
 
 
-def get_variation_prompt() -> str:
-    """Load the packaged default variation generation prompt."""
+def get_variation_prompt(bars: int = 4) -> str:
+    """Load the packaged variation prompt for loops of ``bars`` bars."""
     prompt_resource = (
         resources.files("conductor_core.resources")
         .joinpath("prompts")
         .joinpath("variation_gen.txt")
     )
     with prompt_resource.open("r", encoding="utf-8") as prompt_file:
-        return prompt_file.read()
+        prompt = prompt_file.read()
+    if bars != 4:
+        last_bar = '"Bar_4": {"num": 4, "notes": [Note, ...], "chords": [Chord, ...]}'
+        later_bars = (last_bar.replace("4", str(n)) for n in range(4, bars + 1))
+        prompt = prompt.replace(last_bar, ", ".join(later_bars))
+        prompt = prompt.replace(
+            "four bars named Bar_1 through Bar_4, with matching bar numbers 1 through 4",
+            f"{bars} bars named Bar_1 through Bar_{bars}, with matching bar numbers "
+            f"1 through {bars}",
+        )
+        prompt = prompt.replace("bar 4", f"bar {bars}")
+        prompt = prompt.replace("four-bar loop", f"{bars}-bar loop")
+    return prompt
 
 
 def split_reported_cache_tokens(

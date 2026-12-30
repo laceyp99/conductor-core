@@ -3,11 +3,12 @@
 Core can generate 2 through 8 ordered alternatives for one musical brief with a
 single provider request. Use the dedicated `VariationGenerationRequest`; it is
 separate from `GenerationRequest` so count and batch prompt behavior remain
-explicit. Every variation is four bars long; `bars` is not available here.
+explicit. Set `bars` to 4 (default), 8, or 16
+to choose the [length](generation.md#loop-length) of every variation.
 
 For an editable manual-testing example that can make a real provider request,
 see [`scripts/generate_variations.py`](https://github.com/laceyp99/conductor-core/blob/main/scripts/generate_variations.py).
-Pass a model ID with `--provider`, `--effort`, or `--count` to customize the batch.
+Pass a model ID with `--provider`, `--effort`, `--count`, or `--bars` to customize the batch.
 Use `--render-audio true` to add MP3 output.
 
 ```python
@@ -43,6 +44,10 @@ coerced. Core sends one shared brief and count to the selected OpenAI,
 Anthropic, Google, Ollama, or OpenRouter adapter. The provider returns one internal JSON
 object with an ordered `variations` array, allowing later items to follow the
 earlier output context. Provider SDK objects never enter the public result.
+
+The whole batch is one provider reply. Many long variations can exceed the model's
+output limit, which fails the request after you have paid for it. If that happens,
+lower `count` or `bars`.
 
 ## Retention capacity
 
@@ -150,6 +155,8 @@ Prompt precedence is the request's `prompt_override`, then the shared
 Batch history records the packaged prompt's revision as `variation_gen_v2`.
 Either override replaces the complete variation system prompt and records
 `prompt_version="override"`.
+For a custom prompt at 8 or 16 bars, start from
+`conductor_core.music.get_variation_prompt(bars)`, which states the right length.
 
 ## Progress
 

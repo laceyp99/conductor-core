@@ -245,7 +245,9 @@ def test_variation_prompt_selection_and_recorded_version(
     expected_version,
 ):
     captured = {}
-    monkeypatch.setattr(engine_module.music, "get_variation_prompt", lambda: "packaged")
+    monkeypatch.setattr(
+        engine_module.music, "get_variation_prompt", lambda _bars: "packaged"
+    )
     monkeypatch.setattr(
         engine_module.routing,
         "generate_variations",

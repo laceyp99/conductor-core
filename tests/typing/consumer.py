@@ -60,7 +60,7 @@ def consume(root: Path) -> None:
 
     variations = engine.generate_variations(
         VariationGenerationRequest(
-            "C", "major", "Alternatives", "gpt-6-sol", provider="OpenAI"
+            "C", "major", "Alternatives", "gpt-6-sol", provider="OpenAI", bars=8
         ),
         progress_callback=callback,
     )

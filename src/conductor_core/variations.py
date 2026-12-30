@@ -2,9 +2,16 @@
 
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import (
+    BaseModel,
+    BeforeValidator,
+    ConfigDict,
+    Field,
+    SerializeAsAny,
+    model_validator,
+)
 
-from conductor_core.models import Loop
+from conductor_core.models import LOOP_TYPES, Loop
 from conductor_core.provider_types import ProviderMessage
 from conductor_core.storage import GenerationMetadata
 
@@ -17,6 +24,19 @@ UnsavedLoopCode = Literal["midi_failed", "save_failed"]
 VariationCount = Annotated[int, Field(strict=True, ge=2, le=8)]
 NonnegativeInt = Annotated[int, Field(strict=True, ge=0)]
 NonblankString = Annotated[str, Field(strict=True, min_length=1, pattern=r"\S")]
+
+
+def _load_any_length(value: object) -> object:
+    """Load saved loop data with the class for its length."""
+    if isinstance(value, dict):
+        for bars in (16, 8):
+            if f"Bar_{bars}" in value:
+                return LOOP_TYPES[bars].model_validate(value)
+    return value
+
+
+# A plain Loop field would drop every bar after the fourth when saved or loaded.
+AnyLengthLoop = Annotated[SerializeAsAny[Loop], BeforeValidator(_load_any_length)]
 
 
 class _VariationContract(BaseModel):
@@ -57,7 +77,7 @@ class VariationResult(_VariationContract):
     """One successfully validated and finalized loop in provider order."""
 
     index: Annotated[int, Field(strict=True, ge=0, le=7)]
-    loop: Loop
+    loop: AnyLengthLoop
     generation: GenerationMetadata
     warnings: tuple[str, ...] = ()
 
@@ -70,7 +90,7 @@ class VariationFailure(_VariationContract):
 
     index: Annotated[int, Field(strict=True, ge=0, le=7)]
     code: UnsavedLoopCode
-    loop: Loop
+    loop: AnyLengthLoop
     message: NonblankString
 
 

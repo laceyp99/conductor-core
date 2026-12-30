@@ -233,8 +233,10 @@ def generate_variations(
     ollama_num_ctx: int | None = None,
     *,
     provider: ProviderId,
+    bars: LoopBars = 4,
 ) -> VariationProviderResult:
     """Route one ordered variation collection request to a provider."""
+    validate_loop_bars(bars)
     credentials = provider_credentials or ProviderCredentials()
     route = _resolve_route(
         provider,
@@ -260,6 +262,7 @@ def generate_variations(
             model_capabilities=route.model_capabilities,
             request_timeout=request_timeout,
             num_ctx=ollama_num_ctx,
+            loop_type=LOOP_TYPES[bars],
         )
     else:
         collection, messages, cost, usage = _cloud_adapter(provider).variations_gen(
@@ -271,6 +274,7 @@ def generate_variations(
             api_key=_cloud_api_key(credentials, provider),
             system_prompt=system_prompt,
             request_timeout=request_timeout,
+            loop_type=LOOP_TYPES[bars],
         )
     return VariationProviderResult(
         variations=tuple(collection.variations),

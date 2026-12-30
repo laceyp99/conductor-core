@@ -83,16 +83,13 @@ request = GenerationRequest(
 16 bars, Core ends the message above with the length and asks the model to
 continue through the last bar. Longer loops cost more and take longer.
 
-A model can still stop writing early, most likely when a custom system prompt asks
-for four bars. If no notes start in the second half of an 8- or 16-bar loop, Core
-keeps the loop and adds a message to the result's `warnings`.
-
 The result's `loop.bars` holds every bar in order and `loop.bar_count` gives the
-length. To load saved loop JSON, use the matching class from
+length, so the same code can read all three. To load saved loop JSON, use the matching class from
 `conductor_core.models.LOOP_TYPES`; loading a longer loop with `Loop` drops the
-bars after the fourth, or fails if a note sustains past it. A single note or chord lasts at most four bars at every length.
+bars after the fourth, or fails if a note sustains
+past it. A single note or chord lasts at most four bars at every length.
 
-[Variations](variations.md) are always four bars.
+[Variations](variations.md) accept the same `bars` values.
 
 ### Input Validation
 Both `GenerationRequest` and `VariationGenerationRequest` validate the provider

@@ -269,18 +269,24 @@ class Loop(BaseModel):
         )
 
 
+def _describe_length(schema: dict[str, Any], bars: int) -> dict[str, Any]:
+    """Replace the four-bar wording in a schema that contains a longer loop."""
+    return json.loads(
+        json.dumps(schema)
+        .replace("four bar loop", f"{_BAR_COUNT_WORDS[bars]} bar loop")
+        .replace("(e.g. 1-4)", f"(e.g. 1-{bars})")
+        .replace("1-64 for the four-bar loop", "1-64, at most four bars")
+    )
+
+
 class _LongLoop(Loop):
     """Base for longer loops. A single note still lasts at most four bars."""
 
     @classmethod
     def model_json_schema(cls, *args: Any, **kwargs: Any) -> dict[str, Any]:  # noqa: ANN401
         """Describe this length to the model instead of the inherited four bars."""
-        schema = json.dumps(super().model_json_schema(*args, **kwargs))
-        word = _BAR_COUNT_WORDS[cls.bar_count]
-        return json.loads(
-            schema.replace("four bar loop", f"{word} bar loop")
-            .replace("(e.g. 1-4)", f"(e.g. 1-{cls.bar_count})")
-            .replace("1-64 for the four-bar loop", "1-64, at most four bars")
+        return _describe_length(
+            super().model_json_schema(*args, **kwargs), cls.bar_count
         )
 
 

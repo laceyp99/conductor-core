@@ -2,6 +2,7 @@
 
 import json
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 from mido import MidiFile
@@ -10,6 +11,8 @@ from conductor_core import (
     EngineConfig,
     GenerationRequest,
     LoopGenerationEngine,
+    VariationBatchResult,
+    VariationGenerationRequest,
     music,
     routing,
 )
@@ -43,7 +46,12 @@ def _payload(bars, last_duration=16):
     )
 
 
-def _reply(provider, payload):
+def _gemini_loop(loop):
+    """Return a 16-bar loop as the bar list Gemini is asked for."""
+    return {"bars": list(loop.values())} if len(loop) > 8 else loop
+
+
+def _reply(provider, payload, tool="build_MIDI_loop"):
     """Return the HTTP reply each provider sends for this model output."""
     if provider == "OpenAI":
         return {
@@ -75,9 +83,10 @@ def _reply(provider, payload):
             },
         }
     if provider == "Google":
-        bars = list(json.loads(payload).values())
-        if len(bars) > 8:
-            payload = json.dumps({"bars": bars})
+        data = json.loads(payload)
+        if "variations" in data:
+            data["variations"] = [_gemini_loop(loop) for loop in data["variations"]]
+        payload = json.dumps(_gemini_loop(data))
         return {
             "candidates": [
                 {"content": {"role": "model", "parts": [{"text": payload}]}}
@@ -109,7 +118,7 @@ def _reply(provider, payload):
             "content_block": {
                 "type": "tool_use",
                 "id": "t",
-                "name": "build_MIDI_loop",
+                "name": tool,
                 "input": {},
             },
         },
@@ -140,12 +149,13 @@ def generate(monkeypatch, tmp_path):
     from conductor_core.providers import google as gemini_api
     from conductor_core.providers import openai as openai_api
 
-    def run(provider, bars, payload, *, direct=False, **options):
+    def run(provider, bars, payload, *, direct=False, count=None, **options):
         sent = {}
+        tool = "build_MIDI_variations" if count else "build_MIDI_loop"
 
         def handler(request):
             sent["body"] = request.content.decode()
-            reply = _reply(provider, payload)
+            reply = _reply(provider, payload, tool)
             if isinstance(reply, str):
                 return httpx2.Response(
                     200, text=reply, headers={"content-type": "text/event-stream"}
@@ -171,12 +181,22 @@ def generate(monkeypatch, tmp_path):
             ),
         )
         if direct:
-            result = routing.generate_midi(
-                MODELS[provider], "test", provider=provider, bars=bars
-            )
+            args = {"provider": provider, "bars": bars}
+            if count:
+                result = routing.generate_variations(
+                    MODELS[provider], "test", count, **args
+                )
+            else:
+                result = routing.generate_midi(MODELS[provider], "test", **args)
             return SimpleNamespace(result=result, error=None, **sent)
         engine = LoopGenerationEngine(EngineConfig.from_defaults(tmp_path))
-        request = GenerationRequest(
+        request_type: Any = GenerationRequest
+        send: Any = engine.generate
+        if count:
+            request_type = VariationGenerationRequest
+            send = engine.generate_variations
+            options["count"] = count
+        request = request_type(
             key="C",
             scale="major",
             description="test",
@@ -188,7 +208,7 @@ def generate(monkeypatch, tmp_path):
             **options,
         )
         try:
-            return SimpleNamespace(result=engine.generate(request), error=None, **sent)
+            return SimpleNamespace(result=send(request), error=None, **sent)
         except ProviderResponseError as exc:
             return SimpleNamespace(result=None, error=exc, body=sent["body"])
 
@@ -281,3 +301,84 @@ def test_unsupported_length_is_rejected_before_any_provider_call(bars, error):
         GenerationRequest("C", "major", "x", "gpt-4.1", provider="OpenAI", bars=bars)
     with pytest.raises(error, match="Invalid bars"):
         routing.generate_midi("gpt-4.1", "x", provider="OpenAI", bars=bars)
+
+
+def _batch(*loops):
+    return json.dumps({"variations": [json.loads(loop) for loop in loops]})
+
+
+@pytest.mark.parametrize("provider", MODELS)
+@pytest.mark.parametrize("bars", LOOP_TYPES)
+def test_every_variation_keeps_the_requested_length(generate, provider, bars):
+    run = generate(provider, bars, _batch(_payload(bars), _payload(bars)), count=2)
+
+    if (provider, bars) == ("Google", 16):
+        assert "Exactly 16 bars" in run.body
+    else:
+        assert f"Bar_{bars}" in run.body
+    assert f"Bar_{bars + 1}" not in run.body
+    if bars > 4:
+        assert f"Loop length: {bars} bars for every variation." in run.body
+        lowered = run.body.lower()
+        assert not any(
+            text in lowered
+            for text in ("four bar loop", "four-bar loop", "e.g. 1-4)", "bar 4")
+        )
+    assert run.result.status == "complete"
+    for item in run.result.items:
+        assert item.loop.bar_count == bars
+        assert item.warnings == ()
+        midi = MidiFile(item.generation.midi_path)
+        assert sum(message.time for message in midi.tracks[0]) == (
+            bars * 4 * midi.ticks_per_beat
+        )
+    restored = VariationBatchResult.model_validate_json(run.result.model_dump_json())
+    assert [item.loop for item in restored.items] == [
+        item.loop for item in run.result.items
+    ]
+
+
+def test_only_the_variation_with_a_silent_second_half_warns(generate):
+    silent = json.loads(_payload(8))
+    for number in range(5, 9):
+        silent[f"Bar_{number}"]["notes"] = []
+
+    run = generate("OpenAI", 8, _batch(_payload(8), json.dumps(silent)), count=2)
+
+    complete, half_silent = run.result.items
+    assert complete.warnings == ()
+    [warning] = half_silent.warnings
+    assert "No notes start in bars 5-8." in warning
+
+
+def test_gemini_rejects_a_batch_with_an_incomplete_variation(generate):
+    run = generate("Google", 16, _batch(_payload(16), _payload(15)), count=2)
+
+    assert "returned 15 bars; expected 16" in str(run.error)
+
+
+@pytest.mark.parametrize("provider", MODELS)
+@pytest.mark.parametrize("bars", [8, 16])
+def test_direct_variation_routing_defaults_to_a_prompt_for_the_length(
+    generate, provider, bars
+):
+    run = generate(provider, bars, _batch(_payload(bars)), count=2, direct=True)
+
+    assert [loop.bar_count for loop in run.result.variations] == [bars]
+    assert f"exactly {bars} bars named Bar_1 through Bar_{bars}" in run.body
+
+
+def test_default_variations_are_four_bars_and_state_no_length(generate):
+    run = generate("OpenAI", 4, _batch(_payload(4), _payload(4)), count=2)
+
+    assert "Loop length" not in run.body
+
+
+@pytest.mark.parametrize(("bars", "error"), [(12, ValueError), ("8", TypeError)])
+def test_unsupported_variation_length_is_rejected(bars, error):
+    with pytest.raises(error, match="Invalid bars"):
+        VariationGenerationRequest(
+            "C", "major", "x", "gpt-4.1", provider="OpenAI", bars=bars
+        )
+    with pytest.raises(error, match="Invalid bars"):
+        routing.generate_variations("gpt-4.1", "x", 2, provider="OpenAI", bars=bars)

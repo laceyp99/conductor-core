@@ -29,7 +29,7 @@ from conductor_core.errors import (
 from conductor_core.provider_types import ProviderMessage
 from conductor_core.providers._output import unreadable_reply_error, validate_output
 from conductor_core.providers._reasoning import _resolve_discrete_effort
-from conductor_core.providers._variations import VariationCollection
+from conductor_core.providers._variations import VARIATION_TYPES, VariationCollection
 from conductor_core.variations import VariationUsage
 
 try:
@@ -206,6 +206,27 @@ def _name_bars(content: str, loop_type: type[objects.Loop]) -> str:
     return json.dumps({f"Bar_{number}": bar for number, bar in enumerate(bars, 1)})
 
 
+def _variation_list_schema(loop_type: type[objects.Loop]) -> dict[str, object]:
+    """Describe a batch whose loops each hold an open-ended list of bars."""
+    loop_schema = _bar_list_schema(loop_type)
+    return {
+        "$defs": loop_schema.pop("$defs"),
+        "type": "object",
+        "required": ["variations"],
+        "properties": {"variations": {"type": "array", "items": loop_schema}},
+    }
+
+
+def _name_variation_bars(content: str, loop_type: type[objects.Loop]) -> str:
+    """Convert each loop's complete bar list to named bars."""
+    try:
+        loops = [json.dumps(loop) for loop in json.loads(content)["variations"]]
+    except (ValueError, KeyError, TypeError):
+        return content  # Collection validation reports the malformed output.
+    named = [json.loads(_name_bars(loop, loop_type)) for loop in loops]
+    return json.dumps({"variations": named})
+
+
 def loop_gen(
     prompt: str,
     model: str,
@@ -310,6 +331,7 @@ def variations_gen(
     api_key: str | None = None,
     system_prompt: str | None = None,
     request_timeout: float | None = None,
+    loop_type: type[objects.Loop] = objects.Loop,
 ) -> tuple[
     VariationCollection, list[ProviderMessage], float | None, VariationUsage | None
 ]:
@@ -323,11 +345,17 @@ def variations_gen(
     assert types is not None
     assert genai_errors is not None
     assert httpx2 is not None
-    loop_prompt = system_prompt or utils.get_variation_prompt()
+    collection_type = VARIATION_TYPES[loop_type.bar_count]
+    loop_prompt = system_prompt or utils.get_variation_prompt(loop_type.bar_count)
+    as_list = loop_type.bar_count == 16
     config: GenerateContentConfigDict = {
         "system_instruction": loop_prompt,
         "response_mime_type": "application/json",
-        "response_json_schema": VariationCollection.model_json_schema(),
+        "response_json_schema": (
+            _variation_list_schema(loop_type)
+            if as_list
+            else collection_type.model_json_schema()
+        ),
     }
     if model_config.get("temperature_supported", True):
         config["temperature"] = temp
@@ -369,7 +397,9 @@ def variations_gen(
         except JSONDecodeError as exc:
             raise unreadable_reply_error("Google", exc) from exc
     content, thinking_content = process_output(response)
-    collection = validate_output("Google", VariationCollection, content)
+    if as_list:
+        content = _name_variation_bars(content, loop_type)
+    collection = validate_output("Google", collection_type, content)
     messages: list[ProviderMessage] = [
         {"role": "system", "content": loop_prompt},
         {"role": "user", "content": prompt},
