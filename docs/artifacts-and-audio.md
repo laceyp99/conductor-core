@@ -233,7 +233,9 @@ and ignored, so the generation loads without audio.
 For direct calls to `finalize_generation(audio_render_succeeded=False)`, Core
 records no audio and leaves `loop.mp3` on disk because another writer may
 own it. Omitting the outcome discovers a preview on the first save only.
-Later metadata saves keep the recorded preview. To publish a new direct
+Later metadata saves keep the recorded preview, even while the MP3 is missing.
+If Core cannot read the existing record after retrying, the metadata edit
+fails without replacing it. To publish a new direct
 preview, pass `audio_render_succeeded=True` after writing it successfully.
 Prefer `stage_generation_audio()` for replacement previews so each attempt
 has its own temporary file.

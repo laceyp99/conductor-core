@@ -926,20 +926,24 @@ def _read_metadata_file(path: str) -> GenerationMetadata:
     return _retry_file_access(read)
 
 
+def _read_workspace_metadata(workspace: GenerationWorkspace) -> GenerationMetadata:
+    metadata = _read_metadata_file(workspace.metadata_path)
+    if metadata.id != workspace.id:
+        raise ValueError(
+            f"metadata generation ID {metadata.id!r} does not match directory ID {workspace.id!r}"
+        )
+    return metadata
+
+
 def _load_generation_metadata(
     artifact_root: str | Path, gen_id: str
 ) -> GenerationMetadata:
     """Load metadata and bind all artifact paths to its validated directory."""
     workspace = _build_workspace(gen_id, artifact_root)
-    metadata = _read_metadata_file(workspace.metadata_path)
+    metadata = _read_workspace_metadata(workspace)
 
     # Legacy timezone-free timestamps represent local time; normalize in memory.
     metadata.timestamp = metadata.timestamp.astimezone(UTC)
-
-    if metadata.id != gen_id:
-        raise ValueError(
-            f"metadata generation ID {metadata.id!r} does not match directory ID {gen_id!r}"
-        )
 
     midi_path = _validate_artifact_file(workspace.midi_path, required=True)
     assert midi_path is not None
@@ -1079,13 +1083,28 @@ def _finalize_generation(
             f"Missing MIDI file for generation: {workspace.midi_path}"
         ) from exc
 
+    previous = None
+    if audio_render_succeeded is None:
+        try:
+            info = os.lstat(workspace.metadata_path)
+        except FileNotFoundError:
+            pass
+        else:
+            # Replace a hard-linked destination without reading its target.
+            if info.st_nlink == 1:
+                previous = _read_workspace_metadata(workspace)
+
+    missing_audio = False
     if audio_render_succeeded is False:
         # Direct writers share loop.mp3. Only staged renders own a disposable file.
         audio_path = None
-    elif audio_render_succeeded is None and os.path.lexists(workspace.metadata_path):
-        previous = _get_generation(artifact_root, workspace.id)
-        audio_path = previous.audio_path if previous else None
-        soundfont = previous.soundfont if previous else None
+    elif previous is not None:
+        # Persist the reference even when the file is temporarily unavailable.
+        name = _stored_audio_name(previous.audio_path)
+        audio_path = os.path.join(workspace.directory, name) if name else None
+        if audio_path:
+            missing_audio = _validate_artifact_file(audio_path, required=False) is None
+        soundfont = previous.soundfont
     else:
         audio_path = _validate_artifact_file(
             workspace.audio_path,
@@ -1116,6 +1135,9 @@ def _finalize_generation(
     )
 
     _write_metadata_file(workspace.metadata_path, metadata)
+    if missing_audio:
+        metadata.audio_path = None
+        metadata.audio_status = "missing"
 
     logger.info("Finalized generation %s in history", workspace.id)
     _enforce_limit(

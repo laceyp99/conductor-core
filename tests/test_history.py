@@ -485,6 +485,44 @@ def _lock_metadata(monkeypatch, function, *, failures, error=PermissionError):
     return calls, waits
 
 
+def test_metadata_edit_aborts_when_existing_record_stays_locked(tmp_path, monkeypatch):
+    store = history.FilesystemArtifactStore(tmp_path)
+    workspace = store.create_generation_workspace()
+    Path(workspace.midi_path).write_bytes(b"midi")
+    Path(workspace.audio_path).write_bytes(b"preview")
+    store.finalize_generation(workspace, **_generation_fields())
+    original = Path(workspace.metadata_path).read_bytes()
+    _lock_metadata(monkeypatch, "open", failures=99)
+
+    with pytest.raises(PermissionError, match="metadata locked"):
+        store.finalize_generation(workspace, **_generation_fields(prompt="edit"))
+    assert Path(workspace.metadata_path).read_bytes() == original
+
+
+def test_metadata_edit_preserves_temporarily_missing_staged_preview(tmp_path):
+    store = history.FilesystemArtifactStore(tmp_path)
+    workspace = store.create_generation_workspace()
+    Path(workspace.midi_path).write_bytes(b"midi")
+    store.finalize_generation(workspace, **_generation_fields())
+    with store.stage_generation_audio(workspace.id) as stage:
+        Path(stage.path).write_bytes(b"preview")
+        saved = stage.commit(soundfont="piano.sf2")
+    assert saved.audio_path is not None
+    preview = Path(saved.audio_path)
+    moved = preview.rename(tmp_path / "offline.mp3")
+    edited = store.finalize_generation(workspace, **_generation_fields(prompt="edited"))
+    assert edited.audio_status == "missing"
+    assert edited.audio_path is None
+    assert store.get_generation(workspace.id) == edited
+
+    moved.rename(preview)
+    restored = store.get_generation(workspace.id)
+    assert restored is not None
+    assert restored.prompt == "edited"
+    assert restored.audio_path == str(preview)
+    assert restored.soundfont == "piano.sf2"
+
+
 def test_metadata_read_recovers_from_brief_lock(tmp_path, monkeypatch, caplog):
     store = history.FilesystemArtifactStore(tmp_path)
     workspace = store.create_generation_workspace()
