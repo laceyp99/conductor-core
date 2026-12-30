@@ -162,6 +162,28 @@ def test_metadata_replace_failure_restores_previous_state(
     assert not list(directory.glob("loop-*.mp3"))
 
 
+def test_commit_recovers_from_brief_metadata_lock(saved_generation, monkeypatch):
+    store, directory, _ = saved_generation
+    replace = storage.os.replace
+    failures = iter([PermissionError("reader active")] * 4)
+
+    def lock_metadata(source, destination):
+        if Path(destination) == directory / "metadata.json":
+            for failure in failures:
+                raise failure
+        return replace(source, destination)
+
+    monkeypatch.setattr(storage.time, "sleep", lambda seconds: None)
+    monkeypatch.setattr(storage.os, "replace", lock_metadata)
+    with store.stage_generation_audio("saved") as stage:
+        Path(stage.path).write_bytes(b"new audio")
+        updated = stage.commit(soundfont="new.sf2")
+
+    assert next(failures, None) is None
+    assert Path(updated.audio_path).read_bytes() == b"new audio"
+    assert store.get_generation("saved") == updated
+
+
 def test_audio_promotion_failure_preserves_saved_files(saved_generation, monkeypatch):
     store, directory, original = saved_generation
     failure = PermissionError("audio locked")
