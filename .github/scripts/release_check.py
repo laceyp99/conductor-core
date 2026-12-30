@@ -133,21 +133,42 @@ def greater_than(left: str, right: str) -> bool:
 
 def section_body(text: str, version: str) -> str | None:
     """Return the selected release's notes, rejecting an invalid heading date."""
-    # Consume escapes first. Inline code in one entry cannot hide a comment
-    # in a different entry, but actual HTML comments can span headings.
-    visible = re.sub(
-        r"\\[\\`]|(?P<ticks>`+)(?!`)[^\n]*?(?<!`)(?P=ticks)(?!`)"
-        r"|(?P<comment><!--.*?(?:-->|\Z))",
-        lambda match: "" if match["comment"] else match[0],
-        text,
-        flags=re.DOTALL,
-    )
-    lines = visible.splitlines()
-    found = [
-        (index, match)
-        for index, line in enumerate(lines)
-        if (match := HEADING.fullmatch(line))
-    ]
+    lines = text.splitlines()
+    found = []
+    fence = None
+    in_comment = False
+
+    def strip_comment(match: re.Match[str]) -> str:
+        nonlocal in_comment
+        if not match["comment"]:
+            return match[0]
+        in_comment = not match["closed"]
+        return ""
+
+    for index, original in enumerate(lines):
+        line = original
+        if fence is not None:
+            if fence.fullmatch(line):
+                fence = None
+            continue
+        if in_comment:
+            _, end, line = line.partition("-->")
+            in_comment = not end
+        elif opening := re.match(r" {0,3}(`{3,}|~{3,})", line):
+            marker = opening[1]
+            # A closing fence can be longer, but must use the same marker.
+            fence = re.compile(r" {0,3}" + marker + marker[0] + r"*[ \t]*")
+            continue
+
+        # Escapes and inline code take precedence over comment openers.
+        lines[index] = re.sub(
+            r"\\[\\`]|(?P<ticks>`+)(?!`).*?(?<!`)(?P=ticks)(?!`)"
+            r"|(?P<comment><!--.*?(?:(?P<closed>-->)|$))",
+            strip_comment,
+            line,
+        )
+        if match := HEADING.fullmatch(lines[index]):
+            found.append((index, match))
     for position, (start, match) in enumerate(found):
         if match.group("version") != version:
             continue

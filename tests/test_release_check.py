@@ -109,6 +109,18 @@ def test_unpaired_ticks_cannot_expose_hidden_release_entries(
         release_check.changelog_was_handled("0.8.4")
 
 
+@pytest.mark.parametrize("marker", ["```", "~~~~"])
+def test_fenced_examples_do_not_change_release_boundaries(release_check, marker):
+    example = f"  {marker}html\n<!--\n## [0.8.4] - invalid\n{marker}{marker[0]}"
+    notes = f"- Published\n{example}\n- Still published"
+    text = (
+        f"## [Unreleased]\n{example}\n"
+        f"## [0.8.4] - 2026-10-10\n{notes}\n"
+        "## [0.8.3] - 2026-10-09\n- Older"
+    )
+    assert release_check.section_body(text, "0.8.4") == notes
+
+
 def test_changelog_gate_rejects_invalid_heading_date(
     release_check, tmp_path, monkeypatch, capsys
 ):
