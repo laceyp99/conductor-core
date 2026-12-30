@@ -9,7 +9,7 @@ from pydantic import JsonValue
 from typing_extensions import TypedDict
 
 from conductor_core.chords import ChordQuality
-from conductor_core.models import Note
+from conductor_core.models import _BAR_COUNT_WORDS, Note
 
 
 class DurationDefinition(TypedDict):
@@ -339,42 +339,45 @@ def get_model_info() -> ModelInfo:
     return deepcopy(_model_info_cache)
 
 
+def _read_prompt(name: str) -> str:
+    return (
+        resources.files("conductor_core.resources")
+        .joinpath("prompts", name)
+        .read_text(encoding="utf-8")
+    )
+
+
+def _render_prompt(name: str, bars: int) -> str:
+    """Fill a packaged prompt's placeholders for a loop of ``bars`` bars.
+
+    Four-bar prompts leave out the long-loop rule.
+    """
+    bar_shapes = ", ".join(
+        f'"Bar_{number}": {{"num": {number}, "notes": [Note, ...], '
+        '"chords": [Chord, ...]}'
+        for number in range(1, bars + 1)
+    )
+    values = {
+        "{long_loop_rule}": "" if bars == 4 else _read_prompt("long_loop_rule.txt"),
+        "{bar_shapes}": bar_shapes,
+        "{bars_word}": _BAR_COUNT_WORDS[bars],
+        "{bars}": str(bars),
+    }
+    prompt = _read_prompt(name)
+    # The rule comes first because it contains {bars} itself.
+    for placeholder, value in values.items():
+        prompt = prompt.replace(placeholder, value)
+    return prompt
+
+
 def get_loop_prompt(bars: int = 4) -> str:
     """Load the packaged loop generation prompt for a loop of ``bars`` bars."""
-    prompt_resource = (
-        resources.files("conductor_core.resources")
-        .joinpath("prompts")
-        .joinpath("loop_gen.txt")
-    )
-    with prompt_resource.open("r", encoding="utf-8") as prompt_file:
-        prompt = prompt_file.read()
-    if bars != 4:
-        prompt = prompt.replace("bar 4", f"bar {bars}")
-        prompt = prompt.replace("four bars", f"{bars} bars")
-    return prompt
+    return _render_prompt("loop_gen.txt", bars)
 
 
 def get_variation_prompt(bars: int = 4) -> str:
     """Load the packaged variation prompt for loops of ``bars`` bars."""
-    prompt_resource = (
-        resources.files("conductor_core.resources")
-        .joinpath("prompts")
-        .joinpath("variation_gen.txt")
-    )
-    with prompt_resource.open("r", encoding="utf-8") as prompt_file:
-        prompt = prompt_file.read()
-    if bars != 4:
-        last_bar = '"Bar_4": {"num": 4, "notes": [Note, ...], "chords": [Chord, ...]}'
-        later_bars = (last_bar.replace("4", str(n)) for n in range(4, bars + 1))
-        prompt = prompt.replace(last_bar, ", ".join(later_bars))
-        prompt = prompt.replace(
-            "four bars named Bar_1 through Bar_4, with matching bar numbers 1 through 4",
-            f"{bars} bars named Bar_1 through Bar_{bars}, with matching bar numbers "
-            f"1 through {bars}",
-        )
-        prompt = prompt.replace("bar 4", f"bar {bars}")
-        prompt = prompt.replace("four-bar loop", f"{bars}-bar loop")
-    return prompt
+    return _render_prompt("variation_gen.txt", bars)
 
 
 def split_reported_cache_tokens(

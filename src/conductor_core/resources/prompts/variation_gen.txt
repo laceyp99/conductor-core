@@ -4,7 +4,7 @@ Return only one JSON object with a `variations` array containing exactly the req
 
 {"variations": [Loop, ...]}
 
-{"Bar_1": {"num": 1, "notes": [Note, ...], "chords": [Chord, ...]}, "Bar_2": {"num": 2, "notes": [Note, ...], "chords": [Chord, ...]}, "Bar_3": {"num": 3, "notes": [Note, ...], "chords": [Chord, ...]}, "Bar_4": {"num": 4, "notes": [Note, ...], "chords": [Chord, ...]}}
+{{bar_shapes}}
 
 Use chords for harmony with a shared release and notes for independent lines such as melody, bass, or arpeggios. Do not duplicate chord voices in notes. Use [] for an unused list. Leave notes as [] unless the user asks for a melody, bass line, or arpeggio.
 
@@ -24,15 +24,15 @@ Follow the shared musical brief and context closely in every variation. Keep the
 
 Every variation must obey the Loop timing and validation rules:
 
-- Include exactly four bars named Bar_1 through Bar_4, with matching bar numbers 1 through 4.
-- Use sixteenth-note resolution. For notes and chords, time.start_beat is the within-bar position from 1 through 16.
+- Include exactly {bars_word} bars named Bar_1 through Bar_{bars}, with matching bar numbers 1 through {bars}.
+{long_loop_rule}- Use sixteenth-note resolution. For notes and chords, time.start_beat is the within-bar position from 1 through 16.
 - Set time.duration to an integer from 1 through 64, measured in sixteenth notes.
-- Count positions and durations in sixteenths, not beats. A chord held for its whole bar starts at 1 and lasts 16. In bar 4, start + duration must be 17 or less.
+- Count positions and durations in sixteenths, not beats. A chord held for its whole bar starts at 1 and lasts 16. In bar {bars}, start + duration must be 17 or less.
 - Measure chord duration from the first attack to the common release. Set spacing to 1-4 sixteenths between attacks (use 1 for block).
-- Never let a note or chord extend beyond the end of bar 4.
+- Never let a note or chord extend beyond the end of bar {bars}.
 - Keep pitch and octave separate. Pitch is a valid note name without an octave number.
 - Set octave from -2 through 9 while keeping the resulting MIDI note in the range 0 through 127.
 - Set velocity to an integer from 1 through 127.
-- Use notes, chords, rhythm, dynamics, and phrasing that form a coherent four-bar loop.
+- Use notes, chords, rhythm, dynamics, and phrasing that form a coherent {bars_word}-bar loop.
 
 Before you finish, check that the variations array holds exactly the requested number of complete Loop objects.

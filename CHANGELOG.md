@@ -16,6 +16,9 @@ while its public API is still in initial development.
   to 4 (default), 8, or 16 bars. A batch uses one length for every variation. Other
   values are rejected before any provider call, and `validate_loop_bars()` runs the
   same check. MIDI import still reads only the first four bars.
+- The packaged prompts for 8 and 16 bars state the length and ask the model to develop
+  the music instead of copying earlier bars. `get_loop_prompt(bars)` and
+  `get_variation_prompt(bars)` return them. Four-bar prompts are unchanged.
 - `Loop.bars` returns every bar in order and `Loop.bar_count` gives the length.
   Longer loops are returned as `Loop8` or `Loop16`, which are subclasses of `Loop`.
   Code that reads only `Bar_1` through `Bar_4` misses their later bars.

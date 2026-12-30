@@ -52,25 +52,12 @@ def _user_prompt(request: GenerationRequest | VariationGenerationRequest) -> str
     """Build the provider message with the key's spelled scale notes and triads."""
     notes = ", ".join(music.spell_scale(request.key, request.scale))
     chords = ", ".join(music.spell_triads(request.key, request.scale))
-    prompt = (
+    return (
         f"Key: {request.key} {request.scale}\n"
         f"Scale notes: {notes}\n"
         f"Chords: {chords}\n\n"
         f"{request.description}."
     )
-    if request.bars != 4:
-        # A description or custom system prompt that names a shorter length
-        # otherwise leaves the remaining bars silent.
-        each = (
-            " for every variation"
-            if isinstance(request, VariationGenerationRequest)
-            else ""
-        )
-        prompt += (
-            f"\n\nLoop length: {request.bars} bars{each}. This overrides any other length "
-            f"given. Continue the music through bar {request.bars}."
-        )
-    return prompt
 
 
 def _silent_half_warnings(loop: Loop) -> list[str]:

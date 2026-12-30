@@ -25,6 +25,8 @@ MODELS = {
     "Anthropic": "claude-sonnet-5-6",
 }
 
+WORDS = {4: "four", 8: "eight", 16: "sixteen"}
+
 
 def _payload(bars, last_duration=16):
     def note(number):
@@ -259,10 +261,30 @@ def test_long_loop_with_a_silent_second_half_warns(generate, bars):
     assert f"No notes start in bars {bars // 2 + 1}-{bars}." in warning
 
 
-def test_length_is_stated_even_with_a_custom_system_prompt(generate):
-    run = generate("OpenAI", 16, _payload(16), prompt_override="Write four bars.")
+@pytest.mark.parametrize("count", [None, 2])
+def test_length_is_stated_only_in_the_packaged_system_prompt(generate, count):
+    payload = _batch(_payload(16), _payload(16)) if count else _payload(16)
+    packaged = json.loads(generate("OpenAI", 16, payload, count=count).body)
+    custom = json.loads(
+        generate(
+            "OpenAI", 16, payload, count=count, prompt_override="Write a melody."
+        ).body
+    )
 
-    assert "Loop length: 16 bars." in json.loads(run.body)["input"]
+    assert "set the loop length to 16 bars" in packaged["instructions"]
+    assert "16" not in packaged["input"]
+    assert custom["instructions"] == "Write a melody."
+    assert custom["input"] == packaged["input"]
+
+
+@pytest.mark.parametrize("bars", LOOP_TYPES)
+@pytest.mark.parametrize("load", [music.get_loop_prompt, music.get_variation_prompt])
+def test_packaged_prompts_fill_every_placeholder(load, bars):
+    prompt = load(bars)
+
+    assert "{bar" not in prompt
+    assert "{long" not in prompt
+    assert ("set the loop length" in prompt) is (bars != 4)
 
 
 @pytest.mark.parametrize("returned", [15, 17])
@@ -278,18 +300,14 @@ def test_direct_routing_defaults_to_a_prompt_for_the_length(generate, provider, 
     run = generate(provider, bars, _payload(bars), direct=True)
 
     assert run.result.loop.bar_count == bars
-    assert f"consists of {bars} bars (Loop)" in run.body
+    assert f"consists of {WORDS[bars]} bars (Loop)" in run.body
     assert f"by the end of bar {bars}." in run.body
 
 
-def test_default_request_is_four_bars_and_states_no_length(generate):
+def test_default_request_is_four_bars():
     assert GenerationRequest("C", "major", "x", "gpt-4.1", provider="OpenAI").bars == 4
     assert LOOP_TYPES[4] is Loop
     assert "consists of four bars (Loop)" in music.get_loop_prompt()
-
-    run = generate("OpenAI", 4, _payload(4))
-
-    assert "Loop length" not in run.body
 
 
 @pytest.mark.parametrize(
@@ -318,7 +336,7 @@ def test_every_variation_keeps_the_requested_length(generate, provider, bars):
         assert f"Bar_{bars}" in run.body
     assert f"Bar_{bars + 1}" not in run.body
     if bars > 4:
-        assert f"Loop length: {bars} bars for every variation." in run.body
+        assert f"set the loop length to {bars} bars" in run.body
         lowered = run.body.lower()
         assert not any(
             text in lowered
@@ -365,13 +383,7 @@ def test_direct_variation_routing_defaults_to_a_prompt_for_the_length(
     run = generate(provider, bars, _batch(_payload(bars)), count=2, direct=True)
 
     assert [loop.bar_count for loop in run.result.variations] == [bars]
-    assert f"exactly {bars} bars named Bar_1 through Bar_{bars}" in run.body
-
-
-def test_default_variations_are_four_bars_and_state_no_length(generate):
-    run = generate("OpenAI", 4, _batch(_payload(4), _payload(4)), count=2)
-
-    assert "Loop length" not in run.body
+    assert f"exactly {WORDS[bars]} bars named Bar_1 through Bar_{bars}" in run.body
 
 
 @pytest.mark.parametrize(("bars", "error"), [(12, ValueError), ("8", TypeError)])

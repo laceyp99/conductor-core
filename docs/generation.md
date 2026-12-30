@@ -80,14 +80,15 @@ request = GenerationRequest(
 ```
 
 `bars` decides the length, even if `description` names a different one. For 8 and
-16 bars, Core ends the message above with the length and asks the model to
-continue through the last bar. Longer loops cost more and take longer.
+16 bars, the packaged system prompt states the length and asks the model to develop
+the music instead of copying earlier bars. To get repetition, ask for it in
+`description`. Longer loops cost more and take longer.
 
 The result's `loop.bars` holds every bar in order and `loop.bar_count` gives the
-length, so the same code can read all three. To load saved loop JSON, use the matching class from
-`conductor_core.models.LOOP_TYPES`; loading a longer loop with `Loop` drops the
-bars after the fourth, or fails if a note sustains
-past it. A single note or chord lasts at most four bars at every length.
+length, so the same code can read all three. To load saved loop JSON, use the
+matching class from `conductor_core.models.LOOP_TYPES`; loading a longer loop with
+`Loop` drops the bars after the fourth, or fails if a note sustains past it. A
+single note or chord lasts at most four bars at every length.
 
 [Variations](variations.md) accept the same `bars` values.
 
@@ -317,8 +318,10 @@ Set `prompt_override` on `EngineConfig` for every request made by an engine or
 on `GenerationRequest` for one request. Request override takes precedence over
 engine override, which takes precedence over the packaged prompt.
 
-If you use [`bars`](#loop-length), leave the loop length out of a custom prompt or
-start from `conductor_core.music.get_loop_prompt(bars)`, which states the right one.
+Core sends a custom prompt exactly as written. If you use [`bars`](#loop-length),
+make sure the prompt does not ask for another length, or the later bars can be
+silent. Either leave the length out or start from
+`conductor_core.music.get_loop_prompt(bars)`, which states the right one.
 
 ## Progress reporting
 
