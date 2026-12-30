@@ -154,8 +154,10 @@ def section_body(text: str, version: str) -> str | None:
         if in_comment:
             _, end, line = line.partition("-->")
             in_comment = not end
-        elif opening := re.match(r" {0,3}(`{3,}|~{3,})", line):
-            marker = opening[1]
+        elif line.startswith(("    ", "\t")):
+            continue
+        elif opening := re.fullmatch(r" {0,3}(?:(`{3,})[^`]*|(~{3,}).*)", line):
+            marker = opening[1] or opening[2]
             # A closing fence can be longer, but must use the same marker.
             fence = re.compile(r" {0,3}" + marker + marker[0] + r"*[ \t]*")
             continue
