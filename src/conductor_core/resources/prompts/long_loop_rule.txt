@@ -1,0 +1,1 @@
+- The application set the loop length to {bars} bars. It overrides any other length in the user's message. Continue the music through bar {bars}. Develop the music across all {bars} bars: vary the rhythm, voicing, or melody of later phrases instead of copying earlier bars, unless the user asks for repetition or fixes the notes.

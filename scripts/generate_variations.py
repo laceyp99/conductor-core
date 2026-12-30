@@ -16,6 +16,7 @@ from conductor_core import (
     LoopGenerationEngine,
     VariationGenerationRequest,
 )
+from conductor_core.models import LOOP_TYPES
 
 # --- Edit these values before running the example. ---
 PROVIDER = "Google"
@@ -27,6 +28,7 @@ DESCRIPTION = (
     "and a simple bass movement"
 )
 COUNT = 4
+BARS = 4
 TEMPERATURE = 0.0
 EFFORT = "low"
 RENDER_AUDIO = False
@@ -59,6 +61,7 @@ def main(
     model=MODEL,
     effort=EFFORT,
     count=COUNT,
+    bars=BARS,
     render_audio=RENDER_AUDIO,
 ):
     """Run the configured batch generation and return its result."""
@@ -73,6 +76,7 @@ def main(
         provider=provider,
         model=model,
         count=count,
+        bars=bars,
         temperature=TEMPERATURE,
         use_thinking=effort != "off",
         effort=None if effort == "off" else effort,
@@ -130,6 +134,13 @@ if __name__ == "__main__":
         type=int,
         default=COUNT,
         help="Number of variations, from 2 to 8 (default: %(default)s)",
+    )
+    parser.add_argument(
+        "--bars",
+        type=int,
+        choices=LOOP_TYPES,
+        default=BARS,
+        help="Length of every variation in bars (default: %(default)s)",
     )
     add_render_audio_argument(parser, default=RENDER_AUDIO)
     main(**vars(parser.parse_args()))

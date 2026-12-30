@@ -10,6 +10,7 @@ from conductor_core.config import (
     ProgressEvent,
     ProviderCredentials,
     VariationGenerationRequest,
+    validate_loop_bars,
     validate_variation_count,
 )
 from conductor_core.engine import LoopGenerationEngine, ProgressCallback
@@ -107,5 +108,6 @@ __all__ = [
     "resolve_conductor_home",
     "resolve_data_dir",
     "resolve_default_artifact_root",
+    "validate_loop_bars",
     "validate_variation_count",
 ]

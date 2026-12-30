@@ -49,7 +49,9 @@ def test_openai_thinking_selects_supported_effort(
     monkeypatch.setattr(
         openai_api, "initialize_openai_client", lambda api_key: fake_client
     )
-    monkeypatch.setattr(openai_api.utils, "get_loop_prompt", lambda: "system prompt")
+    monkeypatch.setattr(
+        openai_api.utils, "get_loop_prompt", lambda _bars: "system prompt"
+    )
 
     openai_api.loop_gen(
         "write a loop",
@@ -83,7 +85,9 @@ def test_openai_loop_gen_does_not_write_message_log(monkeypatch, sample_loop):
     monkeypatch.setattr(
         openai_api, "initialize_openai_client", lambda api_key: fake_client
     )
-    monkeypatch.setattr(openai_api.utils, "get_loop_prompt", lambda: "system prompt")
+    monkeypatch.setattr(
+        openai_api.utils, "get_loop_prompt", lambda _bars: "system prompt"
+    )
     save_messages = Mock()
     monkeypatch.setattr(openai_api.utils, "save_messages_to_json", save_messages)
 

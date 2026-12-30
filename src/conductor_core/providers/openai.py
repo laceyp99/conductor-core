@@ -34,7 +34,7 @@ from conductor_core.providers._output import (
     validate_output,
 )
 from conductor_core.providers._reasoning import _resolve_discrete_effort
-from conductor_core.providers._variations import VariationCollection
+from conductor_core.providers._variations import VARIATION_TYPES, VariationCollection
 from conductor_core.variations import VariationUsage
 
 try:
@@ -204,6 +204,7 @@ def loop_gen(
     api_key: str | None = None,
     system_prompt: str | None = None,
     request_timeout: float | None = None,
+    loop_type: type[objects.Loop] = objects.Loop,
 ) -> tuple[objects.Loop, list[ProviderMessage], float | None]:
     """Generate a MIDI loop using the specified OpenAI model and prompt."""
     if OpenAI is None:
@@ -212,7 +213,7 @@ def loop_gen(
     effort_options = model_config.get("effort_options") or []
     effort = _resolve_discrete_effort(model, effort_options, use_thinking, effort)
 
-    loop_prompt = system_prompt or utils.get_loop_prompt()
+    loop_prompt = system_prompt or utils.get_loop_prompt(loop_type.bar_count)
     messages: list[ProviderMessage] = [
         {"role": "system", "content": loop_prompt},
         {"role": "user", "content": prompt},
@@ -222,7 +223,7 @@ def loop_gen(
         "model": model,
         "instructions": loop_prompt,
         "input": prompt,
-        "text_format": objects.Loop,
+        "text_format": loop_type,
         "store": False,
     }
 
@@ -253,7 +254,7 @@ def loop_gen(
             raise unreadable_reply_error("OpenAI", exc) from exc
         except ValidationError as exc:
             # The SDK validates the model's JSON against text_format.
-            raise output_error("OpenAI", objects.Loop, exc) from exc
+            raise output_error("OpenAI", loop_type, exc) from exc
 
     if response.output_parsed is None:
         raise ProviderResponseError("OpenAI", "did not include parsed loop content.")
@@ -278,6 +279,7 @@ def variations_gen(
     api_key: str | None = None,
     system_prompt: str | None = None,
     request_timeout: float | None = None,
+    loop_type: type[objects.Loop] = objects.Loop,
 ) -> tuple[
     VariationCollection, list[ProviderMessage], float | None, VariationUsage | None
 ]:
@@ -288,7 +290,8 @@ def variations_gen(
     effort_options = model_config.get("effort_options") or []
     effort = _resolve_discrete_effort(model, effort_options, use_thinking, effort)
 
-    loop_prompt = system_prompt or utils.get_variation_prompt()
+    collection_type = VARIATION_TYPES[loop_type.bar_count]
+    loop_prompt = system_prompt or utils.get_variation_prompt(loop_type.bar_count)
     messages: list[ProviderMessage] = [
         {"role": "system", "content": loop_prompt},
         {"role": "user", "content": prompt},
@@ -297,7 +300,7 @@ def variations_gen(
         "model": model,
         "instructions": loop_prompt,
         "input": prompt,
-        "text_format": VariationCollection,
+        "text_format": collection_type,
         "store": False,
     }
     if model_config.get("extended_thinking") and effort:
@@ -326,12 +329,12 @@ def variations_gen(
             raise unreadable_reply_error("OpenAI", exc) from exc
         except ValidationError as exc:
             # The SDK validates the model's JSON against text_format.
-            raise output_error("OpenAI", VariationCollection, exc) from exc
+            raise output_error("OpenAI", collection_type, exc) from exc
     if response.output_parsed is None:
         raise ProviderResponseError(
             "OpenAI", "did not include parsed variation content."
         )
-    collection = validate_output("OpenAI", VariationCollection, response.output_parsed)
+    collection = validate_output("OpenAI", collection_type, response.output_parsed)
     reasoning = extract_reasoning(response)
     if reasoning:
         messages.append({"role": "assistant", "content": reasoning})

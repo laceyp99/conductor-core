@@ -25,7 +25,7 @@ from conductor_core.errors import (
 )
 from conductor_core.provider_types import ProviderMessage
 from conductor_core.providers._output import validate_output
-from conductor_core.providers._variations import VariationCollection
+from conductor_core.providers._variations import VARIATION_TYPES, VariationCollection
 from conductor_core.variations import VariationUsage
 
 try:
@@ -391,6 +391,7 @@ def loop_gen(
     effort: str | None = "low",
     model_capabilities: Mapping[str, Any] | None = None,
     num_ctx: int | None = None,
+    loop_type: type[objects.Loop] = objects.Loop,
 ) -> tuple[objects.Loop, list[ProviderMessage], float]:
     """Generate a MIDI loop using the specified Ollama model and prompt."""
     with closing(
@@ -399,7 +400,7 @@ def loop_gen(
             **({"timeout": request_timeout} if request_timeout is not None else {}),
         )
     ) as client:
-        loop_prompt = system_prompt or utils.get_loop_prompt()
+        loop_prompt = system_prompt or utils.get_loop_prompt(loop_type.bar_count)
         messages: list[ProviderMessage] = [
             {"role": "system", "content": loop_prompt},
             {"role": "user", "content": prompt},
@@ -409,7 +410,7 @@ def loop_gen(
                 client, model, _resolve_host(host_address)
             )
         think = _thinking_option(model_capabilities, use_thinking, effort)
-        response_format = objects.Loop.model_json_schema()
+        response_format = loop_type.model_json_schema()
         options = _chat_options(temp, num_ctx)
         with _ollama_errors("request"):
             completion = client.chat(
@@ -425,7 +426,7 @@ def loop_gen(
     if not content:
         raise ProviderResponseError("Ollama", "did not include generated content.")
 
-    midi_loop = validate_output("Ollama", objects.Loop, content)
+    midi_loop = validate_output("Ollama", loop_type, content)
     thinking = getattr(message, "thinking", None)
     if thinking:
         messages.append({"role": "assistant", "content": thinking})
@@ -444,15 +445,17 @@ def variations_gen(
     effort: str | None = "low",
     model_capabilities: Mapping[str, Any] | None = None,
     num_ctx: int | None = None,
+    loop_type: type[objects.Loop] = objects.Loop,
 ) -> tuple[VariationCollection, list[ProviderMessage], float, VariationUsage | None]:
     """Generate an ordered collection of loops in one Ollama response."""
+    collection_type = VARIATION_TYPES[loop_type.bar_count]
     with closing(
         initialize_ollama_client(
             host_address=host_address,
             **({"timeout": request_timeout} if request_timeout is not None else {}),
         )
     ) as client:
-        loop_prompt = system_prompt or utils.get_variation_prompt()
+        loop_prompt = system_prompt or utils.get_variation_prompt(loop_type.bar_count)
         messages: list[ProviderMessage] = [
             {"role": "system", "content": loop_prompt},
             {"role": "user", "content": prompt},
@@ -462,7 +465,7 @@ def variations_gen(
                 client, model, _resolve_host(host_address)
             )
         think = _thinking_option(model_capabilities, use_thinking, effort)
-        response_format = VariationCollection.model_json_schema()
+        response_format = collection_type.model_json_schema()
         options = _chat_options(temp, num_ctx)
         with _ollama_errors("request"):
             completion = client.chat(
@@ -477,7 +480,7 @@ def variations_gen(
     content = getattr(message, "content", None)
     if not content:
         raise ProviderResponseError("Ollama", "did not include generated content.")
-    collection = validate_output("Ollama", VariationCollection, content)
+    collection = validate_output("Ollama", collection_type, content)
     thinking = getattr(message, "thinking", None)
     if thinking:
         messages.append({"role": "assistant", "content": thinking})

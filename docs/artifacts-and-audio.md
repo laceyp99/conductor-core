@@ -92,7 +92,7 @@ lifetime and are not removed by generation retention; see
 | `messages` | Provider conversation messages, each a dict with a `role` (`system`, `user`, or `assistant`) and string `content`. |
 | `cost` | Provider-reported estimated cost when available. |
 | `metadata` | Persisted generation metadata. On disk, its artifact paths are file names relative to the generation directory; Core rebinds them to absolute paths on load. |
-| `warnings` | Non-fatal issues such as skipped audio. |
+| `warnings` | Non-fatal issues, such as skipped audio or an 8- or 16-bar loop with no notes starting in its second half. |
 
 Use `FilesystemArtifactStore` for custom roots, loading or deleting saved
 generations, and updating saved audio metadata.
@@ -259,8 +259,10 @@ audio file already deleted.
 
 ## Direct MIDI utilities
 
-Consumers can convert existing MIDI to Core's four-bar loop model and write it
-back without calling a provider. See
+Consumers can convert existing MIDI to a `Loop` and write it back without calling
+a provider. Export writes every bar of a 4-, 8-, or 16-bar loop. Import reads only
+a MIDI file's first four bars, whatever its length, so keep the original `Loop` if
+you need to edit a longer one later. See
 [`scripts/midi_loop_roundtrip.py`](https://github.com/laceyp99/conductor-core/blob/main/scripts/midi_loop_roundtrip.py)
 for an
 offline example that normalizes note starts and durations to sixteenth-note

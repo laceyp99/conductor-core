@@ -34,7 +34,7 @@ from conductor_core.providers._output import (
     validate_output,
 )
 from conductor_core.providers._reasoning import _resolve_discrete_effort
-from conductor_core.providers._variations import VariationCollection
+from conductor_core.providers._variations import VARIATION_TYPES, VariationCollection
 from conductor_core.variations import VariationUsage
 
 BASE_URL = "https://openrouter.ai/api/v1"
@@ -213,17 +213,18 @@ def loop_gen(
     api_key: str | None = None,
     system_prompt: str | None = None,
     request_timeout: float | None = None,
+    loop_type: type[objects.Loop] = objects.Loop,
 ) -> tuple[objects.Loop, list[ProviderMessage], float | None]:
     """Generate a MIDI loop using the specified OpenRouter model and prompt."""
     loop, messages, cost, _ = _generate(
-        objects.Loop,
+        loop_type,
         prompt,
         model,
         temp,
         use_thinking,
         effort,
         api_key,
-        system_prompt or utils.get_loop_prompt(),
+        system_prompt or utils.get_loop_prompt(loop_type.bar_count),
         request_timeout,
     )
     return loop, messages, cost
@@ -238,18 +239,19 @@ def variations_gen(
     api_key: str | None = None,
     system_prompt: str | None = None,
     request_timeout: float | None = None,
+    loop_type: type[objects.Loop] = objects.Loop,
 ) -> tuple[
     VariationCollection, list[ProviderMessage], float | None, VariationUsage | None
 ]:
     """Generate an ordered collection of loops in one OpenRouter response."""
     return _generate(
-        VariationCollection,
+        VARIATION_TYPES[loop_type.bar_count],
         prompt,
         model,
         temp,
         use_thinking,
         effort,
         api_key,
-        system_prompt or utils.get_variation_prompt(),
+        system_prompt or utils.get_variation_prompt(loop_type.bar_count),
         request_timeout,
     )

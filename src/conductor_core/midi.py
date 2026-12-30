@@ -46,14 +46,14 @@ def loop_to_midi(midi: MidiFile, loop: objects.Loop) -> list[str]:
 
     Args:
         midi (MidiFile): The MidiFile instance to which the track will be added.
-        loop: The loop object containing 4 bars (Bar_1, Bar_2, Bar_3, Bar_4).
+        loop: The loop object containing every bar of its declared length.
     Returns:
         A list of warnings describing notes changed or dropped during export. The
         function also modifies the midi.tracks in place.
     """
     if loop is None:
         raise ValueError("The loop object is None. Ensure it is properly initialized.")
-    bars = [getattr(loop, f"Bar_{i}", None) for i in range(1, 5)]
+    bars = [getattr(loop, f"Bar_{i}", None) for i in range(1, loop.bar_count + 1)]
     if any(bar is None for bar in bars):
         raise ValueError(
             "One or more bars in the loop object are None. Ensure all bars are initialized."
@@ -66,7 +66,8 @@ def loop_to_midi(midi: MidiFile, loop: objects.Loop) -> list[str]:
     # Calculated ticks per sixteenth note, based on provided ticks per beat (quarter note).
     ticks_per_sixteenth = _export_ticks_per_sixteenth(midi.ticks_per_beat)
     bar_length = 16 * ticks_per_sixteenth
-    final_bar_ticks = 4 * bar_length
+    final_bar_ticks = len(bars) * bar_length
+    loop_name = f"{objects._BAR_COUNT_WORDS[len(bars)]}-bar loop"
 
     # One retained note per MIDI pitch and absolute start: (end tick, velocity).
     scheduled_notes: dict[tuple[int, int], tuple[int, int]] = {}
@@ -127,7 +128,7 @@ def loop_to_midi(midi: MidiFile, loop: objects.Loop) -> list[str]:
         # An edit after validation can push a rolled attack past the last bar.
         if note_start_tick >= final_bar_ticks:
             collector.drop(
-                f"Dropped MIDI note {note_num} starting at or beyond the four-bar loop boundary.",
+                f"Dropped MIDI note {note_num} starting at or beyond the {loop_name} boundary.",
                 bar_number,
                 start_beat,
             )
@@ -135,7 +136,7 @@ def loop_to_midi(midi: MidiFile, loop: objects.Loop) -> list[str]:
         note_duration_ticks = duration * ticks_per_sixteenth
         note_end_tick = note_start_tick + note_duration_ticks
         if note_end_tick > final_bar_ticks:
-            warning = "Note output was clamped to the four-bar loop boundary."
+            warning = f"Note output was clamped to the {loop_name} boundary."
             collector.record("Duration clamps", warning)
             note_end_tick = final_bar_ticks
 

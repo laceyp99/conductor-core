@@ -60,6 +60,17 @@ def _user_prompt(request: GenerationRequest | VariationGenerationRequest) -> str
     )
 
 
+def _silent_half_warnings(loop: Loop) -> list[str]:
+    """Warn when a longer loop has no notes starting in its second half."""
+    half = loop.bar_count // 2
+    if loop.bar_count == 4 or any(bar.notes or bar.chords for bar in loop.bars[half:]):
+        return []
+    return [
+        f"No notes start in bars {half + 1}-{loop.bar_count}. Check that your "
+        f"prompts do not ask for a loop shorter than {loop.bar_count} bars."
+    ]
+
+
 class LoopGenerationEngine:
     """Synchronous Core engine for provider-backed loop generation."""
 
@@ -116,7 +127,7 @@ class LoopGenerationEngine:
         system_prompt = (
             request.prompt_override
             or self.config.prompt_override
-            or music.get_loop_prompt()
+            or music.get_loop_prompt(request.bars)
         )
 
         self._emit(progress_callback, "provider_call", "Generating MIDI...")
@@ -131,6 +142,7 @@ class LoopGenerationEngine:
             provider_credentials=self.config.provider_credentials,
             request_timeout=self.config.request_timeout,
             system_prompt=system_prompt,
+            bars=request.bars,
         )
 
         def failure(code: UnsavedLoopCode, error: Exception) -> GenerationFailure:
@@ -149,6 +161,7 @@ class LoopGenerationEngine:
         except Exception as exc:
             logger.exception("Failed to convert the generated loop to MIDI")
             return failure("midi_failed", exc)
+        warnings.extend(_silent_half_warnings(provider_result.loop))
 
         workspace = None
         finalized = False
@@ -223,7 +236,7 @@ class LoopGenerationEngine:
         system_prompt = (
             request.prompt_override
             or self.config.prompt_override
-            or music.get_variation_prompt()
+            or music.get_variation_prompt(request.bars)
         )
         prompt_version = (
             "override"
@@ -245,6 +258,7 @@ class LoopGenerationEngine:
                 model_choice=request.model,
                 prompt=prompt,
                 count=request.count,
+                bars=request.bars,
                 temp=request.temperature,
                 use_thinking=request.use_thinking,
                 effort=request.effort,
@@ -407,7 +421,7 @@ class LoopGenerationEngine:
                 code: UnsavedLoopCode = "midi_failed"
                 try:
                     midi = MidiFile()
-                    midi_warnings = tuple(loop_to_midi(midi, loop))
+                    warnings = loop_to_midi(midi, loop) + _silent_half_warnings(loop)
                     code = "save_failed"
                     midi.save(workspace.midi_path)
                     generation = self.store.finalize_generation(
@@ -456,7 +470,7 @@ class LoopGenerationEngine:
                         index=index,
                         loop=loop,
                         generation=generation,
-                        warnings=midi_warnings,
+                        warnings=tuple(warnings),
                     )
                 )
                 self._emit(

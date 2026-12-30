@@ -1,8 +1,9 @@
 """Models used to generate MIDI information."""
 
+import json
 from collections.abc import Callable
 from enum import IntEnum
-from typing import Literal
+from typing import Any, ClassVar, Literal
 
 from pydantic import (
     BaseModel,
@@ -18,7 +19,6 @@ from conductor_core.chords import ChordQuality, _expand_chord
 
 SIXTEENTHS_PER_BAR = 16
 BARS_PER_LOOP = 4
-SIXTEENTHS_PER_LOOP = SIXTEENTHS_PER_BAR * BARS_PER_LOOP
 
 # Durations are deliberately a different vocabulary from positions.  A note may
 # start only within its bar (1-16), but it may sustain for any part of the
@@ -210,29 +210,41 @@ class Bar(BaseModel):
 
 
 # Loop Objects
+_BAR_COUNT_WORDS = {4: "four", 8: "eight", 16: "sixteen"}
+
+
 def _validate_loop_note_boundaries(loop: "Loop") -> "Loop":
-    """Reject notes and chords that sustain beyond the four-bar loop."""
-    for bar_index in range(BARS_PER_LOOP):
-        bar = getattr(loop, f"Bar_{bar_index + 1}")
+    """Reject notes and chords that sustain beyond the end of the loop."""
+    for bar_index, bar in enumerate(loop.bars):
         for event in (*bar.notes, *bar.chords):
             start = event.time.start_beat
             duration = event.time.duration
             if (
                 bar_index * SIXTEENTHS_PER_BAR + (start - 1) + duration
-                > SIXTEENTHS_PER_LOOP
+                > loop.bar_count * SIXTEENTHS_PER_BAR
             ):
                 raise ValueError(
-                    f"{type(event).__name__} duration extends beyond the four-bar loop boundary. "
+                    f"{type(event).__name__} duration extends beyond the "
+                    f"{_BAR_COUNT_WORDS[loop.bar_count]}-bar loop boundary. "
                     "Shorten the duration or start earlier."
                 )
     return loop
 
 
 class Loop(BaseModel):
+    bar_count: ClassVar[int] = BARS_PER_LOOP
+
     Bar_1: Bar = Field(..., description="The first bar of the four bar loop")
     Bar_2: Bar = Field(..., description="The second bar of the four bar loop")
     Bar_3: Bar = Field(..., description="The third bar of the four bar loop")
     Bar_4: Bar = Field(..., description="The fourth bar of the four bar loop")
+
+    @property
+    def bars(self) -> tuple[Bar, ...]:
+        """Return every bar in order."""
+        return tuple(
+            getattr(self, f"Bar_{number}") for number in range(1, self.bar_count + 1)
+        )
 
     @model_validator(mode="after")
     def validate_note_boundaries(self) -> "Loop":
@@ -249,11 +261,56 @@ class Loop(BaseModel):
 
     def _expand(self, collector: WarningCollector) -> list[tuple[int, Note]]:
         attacks = []
-        for number, bar in enumerate(
-            (self.Bar_1, self.Bar_2, self.Bar_3, self.Bar_4), 1
-        ):
+        for number, bar in enumerate(self.bars, 1):
             attacks.extend(bar._expand(number, collector))
         return sorted(
             attacks,
             key=lambda item: (item[0], item[1].time.start_beat),
         )
+
+
+def _describe_length(schema: dict[str, Any], bars: int) -> dict[str, Any]:
+    """Replace the four-bar wording in a schema that contains a longer loop."""
+    return json.loads(
+        json.dumps(schema)
+        .replace("four bar loop", f"{_BAR_COUNT_WORDS[bars]} bar loop")
+        .replace("(e.g. 1-4)", f"(e.g. 1-{bars})")
+        .replace("1-64 for the four-bar loop", "1-64, at most four bars")
+    )
+
+
+class _LongLoop(Loop):
+    """Base for longer loops. A single note still lasts at most four bars."""
+
+    @classmethod
+    def model_json_schema(cls, *args: Any, **kwargs: Any) -> dict[str, Any]:  # noqa: ANN401
+        """Describe this length to the model instead of the inherited four bars."""
+        return _describe_length(
+            super().model_json_schema(*args, **kwargs), cls.bar_count
+        )
+
+
+class Loop8(_LongLoop):
+    bar_count: ClassVar[int] = 8
+
+    Bar_5: Bar = Field(..., description="The fifth bar of the four bar loop")
+    Bar_6: Bar = Field(..., description="The sixth bar of the four bar loop")
+    Bar_7: Bar = Field(..., description="The seventh bar of the four bar loop")
+    Bar_8: Bar = Field(..., description="The eighth bar of the four bar loop")
+
+
+class Loop16(Loop8):
+    bar_count: ClassVar[int] = 16
+
+    Bar_9: Bar = Field(..., description="The ninth bar of the four bar loop")
+    Bar_10: Bar = Field(..., description="The tenth bar of the four bar loop")
+    Bar_11: Bar = Field(..., description="The eleventh bar of the four bar loop")
+    Bar_12: Bar = Field(..., description="The twelfth bar of the four bar loop")
+    Bar_13: Bar = Field(..., description="The thirteenth bar of the four bar loop")
+    Bar_14: Bar = Field(..., description="The fourteenth bar of the four bar loop")
+    Bar_15: Bar = Field(..., description="The fifteenth bar of the four bar loop")
+    Bar_16: Bar = Field(..., description="The sixteenth bar of the four bar loop")
+
+
+LoopBars = Literal[4, 8, 16]
+LOOP_TYPES: dict[LoopBars, type[Loop]] = {4: Loop, 8: Loop8, 16: Loop16}

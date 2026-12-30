@@ -36,7 +36,7 @@ from conductor_core.errors import (
 from conductor_core.provider_types import ProviderMessage
 from conductor_core.providers._output import unreadable_reply_error, validate_output
 from conductor_core.providers._reasoning import _resolve_discrete_effort
-from conductor_core.providers._variations import VariationCollection
+from conductor_core.providers._variations import VARIATION_TYPES, VariationCollection
 from conductor_core.variations import VariationUsage
 
 try:
@@ -380,6 +380,7 @@ def loop_gen(
     api_key: str | None = None,
     system_prompt: str | None = None,
     request_timeout: float | None = None,
+    loop_type: type[objects.Loop] = objects.Loop,
 ) -> tuple[objects.Loop, list[ProviderMessage], float | None]:
     """Generate a MIDI loop using the specified Anthropic model and prompt."""
     if Anthropic is None:
@@ -389,7 +390,7 @@ def loop_gen(
         model, model_config.get("effort_options") or [], use_thinking, effort
     )
 
-    loop_prompt = system_prompt or utils.get_loop_prompt()
+    loop_prompt = system_prompt or utils.get_loop_prompt(loop_type.bar_count)
     api_params: _AnthropicRequest = {
         "model": model,
         "max_tokens": model_config["max_tokens"],
@@ -397,7 +398,7 @@ def loop_gen(
         "messages": [{"role": "user", "content": prompt}],
         "tools": [
             _output_tool(
-                "build_MIDI_loop", "builds a music loop in MIDI format", objects.Loop
+                "build_MIDI_loop", "builds a music loop in MIDI format", loop_type
             )
         ],
         "tool_choice": {
@@ -446,7 +447,7 @@ def loop_gen(
             f"model {model} did not call the build_MIDI_loop tool. "
             f"Response text: {output['text'][:200]}",
         )
-    loop = validate_output("Anthropic", objects.Loop, output["loop"])
+    loop = validate_output("Anthropic", loop_type, output["loop"])
 
     messages: list[ProviderMessage] = [
         {"role": "system", "content": loop_prompt},
@@ -472,6 +473,7 @@ def variations_gen(
     api_key: str | None = None,
     system_prompt: str | None = None,
     request_timeout: float | None = None,
+    loop_type: type[objects.Loop] = objects.Loop,
 ) -> tuple[
     VariationCollection, list[ProviderMessage], float | None, VariationUsage | None
 ]:
@@ -483,7 +485,8 @@ def variations_gen(
         model, model_config.get("effort_options") or [], use_thinking, effort
     )
 
-    loop_prompt = system_prompt or utils.get_variation_prompt()
+    collection_type = VARIATION_TYPES[loop_type.bar_count]
+    loop_prompt = system_prompt or utils.get_variation_prompt(loop_type.bar_count)
     api_params: _AnthropicRequest = {
         "model": model,
         "max_tokens": model_config["max_tokens"],
@@ -493,7 +496,7 @@ def variations_gen(
             _output_tool(
                 "build_MIDI_variations",
                 "builds ordered music-loop variations",
-                VariationCollection,
+                collection_type,
             )
         ],
         "tool_choice": {
@@ -548,7 +551,7 @@ def variations_gen(
         raise ProviderResponseError(
             "Anthropic", f"model {model} did not call the build_MIDI_variations tool."
         )
-    collection = validate_output("Anthropic", VariationCollection, output["loop"])
+    collection = validate_output("Anthropic", collection_type, output["loop"])
     messages: list[ProviderMessage] = [
         {"role": "system", "content": loop_prompt},
         {"role": "user", "content": prompt},

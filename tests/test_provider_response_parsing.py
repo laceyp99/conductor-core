@@ -452,7 +452,7 @@ def test_claude_loop_gen_omits_cache_control_for_short_system_prompt(
         claude_api, "initialize_anthropic_client", lambda api_key: fake_client
     )
     monkeypatch.setattr(
-        claude_api.utils, "get_loop_prompt", lambda: "short system prompt"
+        claude_api.utils, "get_loop_prompt", lambda _bars: "short system prompt"
     )
     monkeypatch.setattr(claude_api.utils, "save_messages_to_json", _fail_save_messages)
 
@@ -485,7 +485,7 @@ def test_claude_loop_gen_adds_cache_control_for_large_system_prompt(
     monkeypatch.setattr(
         claude_api, "initialize_anthropic_client", lambda api_key: fake_client
     )
-    monkeypatch.setattr(claude_api.utils, "get_loop_prompt", lambda: long_prompt)
+    monkeypatch.setattr(claude_api.utils, "get_loop_prompt", lambda _bars: long_prompt)
     monkeypatch.setattr(claude_api.utils, "save_messages_to_json", _fail_save_messages)
 
     claude_api.loop_gen("write a loop", "claude-sonnet-4-6")
@@ -750,7 +750,9 @@ def test_ollama_loop_gen_accepts_missing_thinking(monkeypatch, sample_loop):
     monkeypatch.setattr(
         ollama_api, "initialize_ollama_client", lambda host_address=None: fake_client
     )
-    monkeypatch.setattr(ollama_api.utils, "get_loop_prompt", lambda: "system prompt")
+    monkeypatch.setattr(
+        ollama_api.utils, "get_loop_prompt", lambda _bars: "system prompt"
+    )
     monkeypatch.setattr(ollama_api.utils, "save_messages_to_json", _fail_save_messages)
 
     midi_loop, messages, cost = ollama_api.loop_gen(
@@ -760,6 +762,43 @@ def test_ollama_loop_gen_accepts_missing_thinking(monkeypatch, sample_loop):
     assert isinstance(midi_loop, objects.Loop)
     assert objects.Loop.model_validate_json(messages[-1]["content"]) == midi_loop
     assert cost == 0
+
+
+@pytest.mark.parametrize("bars", [8, 16])
+def test_ollama_loop_gen_requests_and_parses_longer_loops(monkeypatch, bars):
+    payload = {f"Bar_{n}": {"num": n, "notes": []} for n in range(1, bars + 1)}
+    message = SimpleNamespace(content=json.dumps(payload))
+    chat = Mock(return_value=SimpleNamespace(message=message))
+    monkeypatch.setattr(
+        ollama_api,
+        "initialize_ollama_client",
+        lambda host_address=None: SimpleNamespace(close=Mock(), chat=chat),
+    )
+
+    loop, _, _ = ollama_api.loop_gen(
+        "write a loop",
+        "llama3",
+        model_capabilities={"extended_thinking": False},
+        loop_type=objects.LOOP_TYPES[bars],
+    )
+
+    request = chat.call_args.kwargs
+    assert loop.bar_count == bars
+    assert f"Bar_{bars}" in request["format"]["required"]
+    assert f"by the end of bar {bars}." in request["messages"][0]["content"]
+
+    message.content = json.dumps({"variations": [payload, payload]})
+    collection, *_ = ollama_api.variations_gen(
+        "write loops",
+        "llama3",
+        model_capabilities={"extended_thinking": False},
+        loop_type=objects.LOOP_TYPES[bars],
+    )
+
+    request = chat.call_args.kwargs
+    assert [loop.bar_count for loop in collection.variations] == [bars, bars]
+    assert f"Bar_{bars}" in request["format"]["$defs"][f"Loop{bars}"]["required"]
+    assert f"beyond the end of bar {bars}." in request["messages"][0]["content"]
 
 
 def test_gemini_loop_gen_omits_unsupported_temperature(monkeypatch):
@@ -804,7 +843,9 @@ def test_ollama_loop_gen_rejects_missing_content(monkeypatch):
     monkeypatch.setattr(
         ollama_api, "initialize_ollama_client", lambda host_address=None: fake_client
     )
-    monkeypatch.setattr(ollama_api.utils, "get_loop_prompt", lambda: "system prompt")
+    monkeypatch.setattr(
+        ollama_api.utils, "get_loop_prompt", lambda _bars: "system prompt"
+    )
 
     with pytest.raises(
         ProviderResponseError, match="did not include generated content"

@@ -7,8 +7,12 @@ from dataclasses import dataclass
 from types import ModuleType
 from typing import Any
 
-from conductor_core.config import ProviderCredentials, _cloud_model_config
-from conductor_core.models import Loop
+from conductor_core.config import (
+    ProviderCredentials,
+    _cloud_model_config,
+    validate_loop_bars,
+)
+from conductor_core.models import LOOP_TYPES, Loop, LoopBars
 from conductor_core.music import get_model_info
 from conductor_core.provider_types import ProviderId, ProviderMessage
 from conductor_core.providers._reasoning import _resolve_discrete_effort
@@ -163,6 +167,7 @@ def generate_midi(
     ollama_num_ctx: int | None = None,
     *,
     provider: ProviderId,
+    bars: LoopBars = 4,
 ) -> LoopProviderResult:
     """Generate loop data by routing a prompt to the selected provider.
 
@@ -171,6 +176,7 @@ def generate_midi(
         messages, total cost, and the name of the provider that handled the
         request.
     """
+    validate_loop_bars(bars)
     credentials = provider_credentials or ProviderCredentials()
     route = _resolve_route(
         provider,
@@ -195,6 +201,7 @@ def generate_midi(
             model_capabilities=route.model_capabilities,
             request_timeout=request_timeout,
             num_ctx=ollama_num_ctx,
+            loop_type=LOOP_TYPES[bars],
         )
     else:
         loop, messages, loop_cost = _cloud_adapter(provider).loop_gen(
@@ -206,6 +213,7 @@ def generate_midi(
             api_key=_cloud_api_key(credentials, provider),
             system_prompt=system_prompt,
             request_timeout=request_timeout,
+            loop_type=LOOP_TYPES[bars],
         )
     return LoopProviderResult(
         loop=loop, messages=messages, cost=loop_cost, provider=provider
@@ -225,8 +233,10 @@ def generate_variations(
     ollama_num_ctx: int | None = None,
     *,
     provider: ProviderId,
+    bars: LoopBars = 4,
 ) -> VariationProviderResult:
     """Route one ordered variation collection request to a provider."""
+    validate_loop_bars(bars)
     credentials = provider_credentials or ProviderCredentials()
     route = _resolve_route(
         provider,
@@ -252,6 +262,7 @@ def generate_variations(
             model_capabilities=route.model_capabilities,
             request_timeout=request_timeout,
             num_ctx=ollama_num_ctx,
+            loop_type=LOOP_TYPES[bars],
         )
     else:
         collection, messages, cost, usage = _cloud_adapter(provider).variations_gen(
@@ -263,6 +274,7 @@ def generate_variations(
             api_key=_cloud_api_key(credentials, provider),
             system_prompt=system_prompt,
             request_timeout=request_timeout,
+            loop_type=LOOP_TYPES[bars],
         )
     return VariationProviderResult(
         variations=tuple(collection.variations),
