@@ -18,7 +18,8 @@ while its public API is still in initial development.
 - Failed direct renders now leave the shared MP3 on disk without publishing it.
   When retrying a direct save, pass `audio_render_succeeded=True` to publish
   a replacement preview. Metadata edits preserve temporarily missing previews
-  and stop if the existing record cannot be read.
+  and stop if the existing record cannot be read. Direct saves of the same
+  generation within a process now run one at a time.
 - Protect input MIDI files from MP3 output collisions, skip invalid SoundFont
   directories, and drop edited notes with invalid durations instead of leaving
   notes playing. Message exports now accept mappings and preserve existing files

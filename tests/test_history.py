@@ -5,7 +5,7 @@ import subprocess
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta, timezone
 from pathlib import Path
-from threading import Barrier, current_thread
+from threading import Barrier, Event, current_thread
 
 import pytest
 from history_generations import finalize_generation
@@ -437,6 +437,51 @@ def test_failed_render_does_not_delete_preview_published_by_retry(
     assert saved is not None
     assert saved.audio_status == "present"
     assert audio.read_bytes() == b"retry"
+
+
+@pytest.mark.parametrize("success", [True, False])
+def test_metadata_edit_serializes_with_direct_render(tmp_path, monkeypatch, success):
+    store = history.FilesystemArtifactStore(tmp_path)
+    workspace = store.create_generation_workspace()
+    Path(workspace.midi_path).write_bytes(b"midi")
+    preview = Path(workspace.audio_path)
+    if not success:
+        preview.write_bytes(b"original")
+    store.finalize_generation(workspace, **_generation_fields())
+    read = history._read_workspace_metadata
+    editing = Event()
+    resume = Event()
+    publishing = Event()
+
+    def pause_after_read(workspace):
+        previous = read(workspace)
+        editing.set()
+        assert resume.wait(timeout=5)
+        return previous
+
+    def publish():
+        preview.write_bytes(b"complete" if success else b"partial")
+        publishing.set()
+        return history.finalize_generation(
+            workspace, audio_render_succeeded=success, **_generation_fields()
+        )
+
+    monkeypatch.setattr(history, "_read_workspace_metadata", pause_after_read)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        edit = pool.submit(store.finalize_generation, workspace, **_generation_fields())
+        try:
+            assert editing.wait(timeout=5)
+            retry = pool.submit(publish)
+            assert publishing.wait(timeout=5)
+            with pytest.raises(TimeoutError):
+                retry.result(timeout=0.2)
+        finally:
+            resume.set()
+        edit.result()
+        saved = retry.result()
+
+    assert store.get_generation(workspace.id) == saved
+    assert saved.audio_status == ("present" if success else "not_rendered")
 
 
 def test_metadata_retry_cannot_publish_a_failed_render(tmp_path):

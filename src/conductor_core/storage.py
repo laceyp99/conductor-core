@@ -27,10 +27,11 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path, PureWindowsPath
-from threading import Lock
+from threading import Lock, RLock
 from types import TracebackType
 from typing import Annotated, Literal, Optional, TextIO, TypeVar
 from uuid import uuid4
+from weakref import WeakValueDictionary
 
 from pydantic import (
     BaseModel,
@@ -1049,6 +1050,11 @@ def finalize_generation(
     )
 
 
+# Waiting writers keep the lock alive. Idle generations need no registry entry.
+_FINALIZE_LOCKS: WeakValueDictionary[str, RLock] = WeakValueDictionary()
+_FINALIZE_GUARD = Lock()
+
+
 def _finalize_generation(
     artifact_root: str | Path,
     workspace: GenerationWorkspace,
@@ -1083,58 +1089,66 @@ def _finalize_generation(
             f"Missing MIDI file for generation: {workspace.midi_path}"
         ) from exc
 
-    previous = None
-    if audio_render_succeeded is None:
-        try:
-            info = os.lstat(workspace.metadata_path)
-        except FileNotFoundError:
-            pass
-        else:
-            # Replace a hard-linked destination without reading its target.
-            if info.st_nlink == 1:
-                previous = _read_workspace_metadata(workspace)
+    lock_key = os.path.normcase(workspace.directory)
+    with _FINALIZE_GUARD:
+        lock = _FINALIZE_LOCKS.setdefault(lock_key, RLock())
 
-    missing_audio = False
-    if audio_render_succeeded is False:
-        # Direct writers share loop.mp3. Only staged renders own a disposable file.
-        audio_path = None
-    elif previous is not None:
-        # Persist the reference even when the file is temporarily unavailable.
-        name = _stored_audio_name(previous.audio_path)
-        audio_path = os.path.join(workspace.directory, name) if name else None
-        if audio_path:
-            missing_audio = _validate_artifact_file(audio_path, required=False) is None
-        soundfont = previous.soundfont
-    else:
-        audio_path = _validate_artifact_file(
-            workspace.audio_path,
+    # A metadata-only save must not overwrite a newer direct render outcome.
+    with lock:
+        previous = None
+        if audio_render_succeeded is None:
+            try:
+                info = os.lstat(workspace.metadata_path)
+            except FileNotFoundError:
+                pass
+            else:
+                # Replace a hard-linked destination without reading its target.
+                if info.st_nlink == 1:
+                    previous = _read_workspace_metadata(workspace)
+
+        missing_audio = False
+        if audio_render_succeeded is False:
+            # Direct writers share loop.mp3. Only staged renders own a disposable file.
+            audio_path = None
+        elif previous is not None:
+            # Persist the reference even when the file is temporarily unavailable.
+            name = _stored_audio_name(previous.audio_path)
+            audio_path = os.path.join(workspace.directory, name) if name else None
+            if audio_path:
+                missing_audio = (
+                    _validate_artifact_file(audio_path, required=False) is None
+                )
+            soundfont = previous.soundfont
+        else:
+            audio_path = _validate_artifact_file(
+                workspace.audio_path,
+                required=False,
+            )
+
+        messages_path = _validate_artifact_file(
+            workspace.messages_path,
             required=False,
         )
 
-    messages_path = _validate_artifact_file(
-        workspace.messages_path,
-        required=False,
-    )
+        metadata = GenerationMetadata(
+            id=workspace.id,
+            timestamp=datetime.now(UTC),
+            prompt=prompt,
+            key=key,
+            scale=scale,
+            model=model,
+            provider=provider,
+            temperature=temperature,
+            use_thinking=use_thinking,
+            effort=effort,
+            cost=cost,
+            midi_path=workspace.midi_path,
+            audio_path=audio_path,
+            messages_path=messages_path,
+            soundfont=_soundfont_name(soundfont) if audio_path else None,
+        )
 
-    metadata = GenerationMetadata(
-        id=workspace.id,
-        timestamp=datetime.now(UTC),
-        prompt=prompt,
-        key=key,
-        scale=scale,
-        model=model,
-        provider=provider,
-        temperature=temperature,
-        use_thinking=use_thinking,
-        effort=effort,
-        cost=cost,
-        midi_path=workspace.midi_path,
-        audio_path=audio_path,
-        messages_path=messages_path,
-        soundfont=_soundfont_name(soundfont) if audio_path else None,
-    )
-
-    _write_metadata_file(workspace.metadata_path, metadata)
+        _write_metadata_file(workspace.metadata_path, metadata)
     if missing_audio:
         metadata.audio_path = None
         metadata.audio_status = "missing"
