@@ -4,6 +4,7 @@ import shutil
 import subprocess
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta, timezone
+from functools import partial
 from pathlib import Path
 from threading import Barrier, Event, current_thread
 
@@ -439,47 +440,63 @@ def test_failed_render_does_not_delete_preview_published_by_retry(
     assert audio.read_bytes() == b"retry"
 
 
-@pytest.mark.parametrize("success", [True, False])
-def test_metadata_edit_serializes_with_direct_render(tmp_path, monkeypatch, success):
+def _overlap_saves(monkeypatch, first, second):
+    """Pause the first save after reading metadata until the second tries to write."""
+    read = history._read_workspace_metadata
+    metadata_lock = history._metadata_lock
+    paused, resume = Event(), Event()
+
+    def pause_after_read(workspace):
+        metadata = read(workspace)
+        paused.set()
+        assert resume.wait(timeout=5)
+        return metadata
+
+    def check_contention(workspace):
+        lock = metadata_lock(workspace)
+        if lock.acquire(blocking=False):
+            lock.release()
+            pytest.fail("Second save could bypass the pending metadata update")
+        resume.set()
+        return lock
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        monkeypatch.setattr(history, "_read_workspace_metadata", pause_after_read)
+        pending = pool.submit(first)
+        try:
+            assert paused.wait(timeout=5)
+            monkeypatch.setattr(history, "_read_workspace_metadata", read)
+            monkeypatch.setattr(history, "_metadata_lock", check_contention)
+            saved = second()
+            assert resume.is_set(), "Second save skipped the metadata lock"
+        finally:
+            resume.set()
+        pending.result()
+        return saved
+
+
+def _saved_workspace(tmp_path, *, with_audio):
     store = history.FilesystemArtifactStore(tmp_path)
     workspace = store.create_generation_workspace()
     Path(workspace.midi_path).write_bytes(b"midi")
-    preview = Path(workspace.audio_path)
-    if not success:
-        preview.write_bytes(b"original")
+    if with_audio:
+        Path(workspace.audio_path).write_bytes(b"old")
     store.finalize_generation(workspace, **_generation_fields())
-    read = history._read_workspace_metadata
-    editing = Event()
-    resume = Event()
-    publishing = Event()
+    return store, workspace
 
-    def pause_after_read(workspace):
-        previous = read(workspace)
-        editing.set()
-        assert resume.wait(timeout=5)
-        return previous
+
+@pytest.mark.parametrize("success", [True, False])
+def test_metadata_edit_serializes_with_direct_render(tmp_path, monkeypatch, success):
+    store, workspace = _saved_workspace(tmp_path, with_audio=not success)
+    edit = partial(store.finalize_generation, workspace, **_generation_fields())
 
     def publish():
-        preview.write_bytes(b"complete" if success else b"partial")
-        publishing.set()
+        Path(workspace.audio_path).write_bytes(b"complete" if success else b"partial")
         return history.finalize_generation(
             workspace, audio_render_succeeded=success, **_generation_fields()
         )
 
-    monkeypatch.setattr(history, "_read_workspace_metadata", pause_after_read)
-    with ThreadPoolExecutor(max_workers=2) as pool:
-        edit = pool.submit(store.finalize_generation, workspace, **_generation_fields())
-        try:
-            assert editing.wait(timeout=5)
-            retry = pool.submit(publish)
-            assert publishing.wait(timeout=5)
-            with pytest.raises(TimeoutError):
-                retry.result(timeout=0.2)
-        finally:
-            resume.set()
-        edit.result()
-        saved = retry.result()
-
+    saved = _overlap_saves(monkeypatch, edit, publish)
     assert store.get_generation(workspace.id) == saved
     assert saved.audio_status == ("present" if success else "not_rendered")
 
@@ -490,48 +507,15 @@ def test_metadata_edit_serializes_with_direct_render(tmp_path, monkeypatch, succ
 def test_metadata_edit_and_staged_commit_preserve_both_updates(
     tmp_path, monkeypatch, edit_first
 ):
-    store = history.FilesystemArtifactStore(tmp_path)
-    workspace = store.create_generation_workspace()
-    Path(workspace.midi_path).write_bytes(b"midi")
-    Path(workspace.audio_path).write_bytes(b"old")
-    store.finalize_generation(workspace, **_generation_fields())
-    read = history._read_workspace_metadata
-    first_read = Event()
-    resume = Event()
-    second_started = Event()
-
-    def pause_first_read(workspace):
-        metadata = read(workspace)
-        if not first_read.is_set():
-            first_read.set()
-            assert resume.wait(timeout=5)
-        return metadata
-
+    store, workspace = _saved_workspace(tmp_path, with_audio=True)
+    edit = partial(
+        store.finalize_generation, workspace, **_generation_fields(prompt="edited")
+    )
     with store.stage_generation_audio(workspace.id) as stage:
         Path(stage.path).write_bytes(b"new")
-        monkeypatch.setattr(history, "_read_workspace_metadata", pause_first_read)
-
-        def update(edit):
-            if edit != edit_first:
-                second_started.set()
-            if edit:
-                return store.finalize_generation(
-                    workspace, **_generation_fields(prompt="edited")
-                )
-            return stage.commit(soundfont="new.sf2")
-
-        with ThreadPoolExecutor(max_workers=2) as pool:
-            first = pool.submit(update, edit_first)
-            try:
-                assert first_read.wait(timeout=5)
-                second = pool.submit(update, not edit_first)
-                assert second_started.wait(timeout=5)
-                with pytest.raises(TimeoutError):
-                    second.result(timeout=0.2)
-            finally:
-                resume.set()
-            first.result()
-            second.result()
+        commit = partial(stage.commit, soundfont="new.sf2")
+        first, second = (edit, commit) if edit_first else (commit, edit)
+        _overlap_saves(monkeypatch, first, second)
 
     saved = store.get_generation(workspace.id)
     assert saved is not None
