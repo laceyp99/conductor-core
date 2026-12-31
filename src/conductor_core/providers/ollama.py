@@ -110,8 +110,6 @@ def _get_model_capabilities(
     host: str,
     model_info: ShowResponse | None = None,
 ) -> dict[str, object]:
-    effort_options = []
-    accepts_think_false = None
     if model_info is None:
         model_info = _show_model(client, model_name, host)
     with _ollama_errors(f"capability inspection for {model_name!r} at {host}"):
@@ -235,10 +233,7 @@ def get_ollama_status(
     """
     host = _resolve_host(host_address)
     with closing(
-        initialize_ollama_client(
-            host_address=host,
-            **({"timeout": request_timeout} if request_timeout is not None else {}),
-        )
+        initialize_ollama_client(host_address=host, timeout=request_timeout)
     ) as client:
         inspections = (
             _inspect_model(client, name, host) for name in _list_models(client)
@@ -264,10 +259,7 @@ def get_model_status(
     """
     host = _resolve_host(host_address)
     with closing(
-        initialize_ollama_client(
-            host_address=host,
-            **({"timeout": request_timeout} if request_timeout is not None else {}),
-        )
+        initialize_ollama_client(host_address=host, timeout=request_timeout)
     ) as client:
         requested = _with_default_tag(model_name)
         installed = next(
@@ -315,10 +307,7 @@ def get_model_list(
     """
     host = _resolve_host(host_address)
     with closing(
-        initialize_ollama_client(
-            host_address=host,
-            **({"timeout": request_timeout} if request_timeout is not None else {}),
-        )
+        initialize_ollama_client(host_address=host, timeout=request_timeout)
     ) as client:
         return [
             name

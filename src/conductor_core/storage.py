@@ -351,23 +351,11 @@ def _ensure_generations_dir(artifact_root: str | Path | None = None) -> None:
 
 
 def _generate_id() -> str:
-    """Generate a unique ID for a generation based on UTC time.
-
-    Returns:
-        str: A unique identifier string.
-    """
+    """Generate a timestamp-based ID in UTC."""
     return datetime.now(UTC).strftime("%Y%m%d_%H%M%S_%f")
 
 
 def _get_generation_dir(gen_id: str, artifact_root: str | Path | None = None) -> str:
-    """Get the directory path for a specific generation.
-
-    Args:
-        gen_id: The generation ID.
-
-    Returns:
-        str: Path to the generation's directory.
-    """
     _validate_generation_id(gen_id)
 
     root = Path(_resolve_artifact_root(artifact_root)).resolve()
@@ -564,25 +552,27 @@ def _write_metadata_file(path: str, metadata: GenerationMetadata) -> None:
         _cleanup_temporary_file(temporary_path)
 
 
+_BATCH_METADATA_FIELDS = (
+    "batch_id",
+    "model",
+    "provider",
+    "prompt_version",
+    "requested_count",
+    "received_count",
+    "messages",
+    "usage",
+    "cost",
+)
+
+
 def _metadata_values(metadata: object) -> dict[str, object]:
     """Convert batch metadata without importing the variation result module."""
     if isinstance(metadata, BaseModel):
         return metadata.model_dump(mode="json")
     if isinstance(metadata, dict):
         return dict(metadata)
-    fields = (
-        "batch_id",
-        "model",
-        "provider",
-        "prompt_version",
-        "requested_count",
-        "received_count",
-        "messages",
-        "usage",
-        "cost",
-    )
     try:
-        return {field: getattr(metadata, field) for field in fields}
+        return {field: getattr(metadata, field) for field in _BATCH_METADATA_FIELDS}
     except AttributeError as exc:
         raise TypeError(
             "metadata must provide variation batch metadata fields"
@@ -593,7 +583,6 @@ def _load_referenced_generation(
     artifact_root: str | Path, generation_id: str
 ) -> tuple[GenerationMetadata | None, Literal["missing", "invalid"] | None]:
     try:
-        _validate_generation_id(generation_id)
         return _load_generation_metadata(artifact_root, generation_id), None
     except FileNotFoundError:
         generation_dir = Path(_resolve_artifact_root(artifact_root)) / (
@@ -643,19 +632,8 @@ def _save_variation_history(
     ordered_ids = tuple(generation_ids)
     for generation_id in ordered_ids:
         _validate_generation_id(generation_id)
-    allowed_fields = {
-        "batch_id",
-        "model",
-        "provider",
-        "prompt_version",
-        "requested_count",
-        "received_count",
-        "messages",
-        "usage",
-        "cost",
-    }
     manifest_values = {
-        key: value for key, value in values.items() if key in allowed_fields
+        key: value for key, value in values.items() if key in _BATCH_METADATA_FIELDS
     }
     manifest_values.update(created_at=datetime.now(UTC), generation_ids=ordered_ids)
     manifest = VariationHistoryManifest.model_validate(manifest_values)
@@ -1419,13 +1397,10 @@ def _load_history(artifact_root: str | Path) -> list[GenerationMetadata]:
             logger.warning(
                 "Missing required artifact for generation %s: %s", item, exc.filename
             )
-            continue
         # One unreadable entry must not hide the rest of history; log it and move on.
         except Exception as e:  # noqa: BLE001
             logger.warning("Failed to load generation %s: %s", item, e)
-            continue
 
-    # Sort by timestamp, newest first
     generations.sort(key=lambda g: g.timestamp, reverse=True)
 
     return generations
@@ -1601,11 +1576,7 @@ def _load_retention_candidates(artifact_root: str | Path) -> list[_RetentionCand
 
         reparse_point = getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0)
         file_attributes = getattr(directory_stat, "st_file_attributes", 0)
-        if (
-            not stat.S_ISDIR(directory_stat.st_mode)
-            or stat.S_ISLNK(directory_stat.st_mode)
-            or file_attributes & reparse_point
-        ):
+        if not stat.S_ISDIR(directory_stat.st_mode) or file_attributes & reparse_point:
             logger.warning("Skipping unsafe retention candidate %s", item)
             continue
 

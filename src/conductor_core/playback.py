@@ -282,11 +282,7 @@ def resolve_soundfont(soundfont_name: str | None = None) -> str | None:
         if os.path.isfile(soundfont_name):
             return soundfont_name
 
-        requested_path = _find_soundfont_file(soundfont_name)
-        if requested_path:
-            return requested_path
-
-        return None
+        return _find_soundfont_file(soundfont_name)
 
     return get_default_soundfont()
 
@@ -386,7 +382,6 @@ def midi_to_mp3(
         raise FileNotFoundError(f"MIDI file not found: {midi_path}")
 
     try:
-        # Check if playback is available
         available, error = is_playback_available(soundfont_name)
         if not available:
             raise AudioRenderingError(error or "Audio playback is not available")
@@ -394,7 +389,6 @@ def midi_to_mp3(
         # Validate the MIDI timeline before creating files or starting synthesis.
         target_duration_ms = _midi_duration_ms(midi_path)
 
-        # Determine output path
         if output_path is None:
             base_name = os.path.splitext(midi_path)[0]
             output_path = f"{base_name}.mp3"
@@ -403,12 +397,10 @@ def midi_to_mp3(
             raise AudioRenderingError("MP3 output must differ from the input MIDI file")
         output_directory = os.path.dirname(os.path.abspath(output_path))
 
-        # Find the soundfont
         soundfont_path = find_soundfont(soundfont_name)
         if soundfont_path is None:
             raise AudioRenderingError("No SoundFont file available")
 
-        # Create a temporary WAV file
         with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as temp_wav:
             temp_wav_path = temp_wav.name
 
@@ -420,7 +412,6 @@ def midi_to_mp3(
         ) as temp_mp3:
             temp_mp3_path = temp_mp3.name
 
-        # Use FluidSynth to render MIDI to WAV
         logger.info("Rendering MIDI to WAV using SoundFont: %s", soundfont_path)
         _render_midi_to_wav(midi_path, temp_wav_path, soundfont_path)
         _validate_wav_has_audio(temp_wav_path)
@@ -440,7 +431,6 @@ def midi_to_mp3(
         raise AudioRenderingError(detail) from exc
 
     finally:
-        # Clean up temporary WAV file
         if "temp_wav_path" in locals() and os.path.exists(temp_wav_path):
             with suppress(OSError):
                 os.remove(temp_wav_path)

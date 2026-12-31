@@ -77,7 +77,6 @@ ENHARMONIC_NOTE_NAMES = [
     ["A#", "Bb", "Cbb"],  # 10
     ["B", "Cb", "A##"],  # 11
 ]
-# A dictionary that maps note names to their corresponding MIDI numbers
 base_midi_numbers = {
     "C": 0,
     "Dbb": 0,
@@ -157,7 +156,6 @@ DURATION_MAP: dict[str, DurationDefinition] = {
     "whole": {"beats": 4.0, "sixteenths": 16, "display": "1 bar", "aliases": []},
 }
 
-# Derived lookups from DURATION_MAP
 DURATION_BEATS = {name: d["beats"] for name, d in DURATION_MAP.items()}
 DURATION_SIXTEENTHS_TO_DISPLAY = {
     d["sixteenths"]: d["display"] for d in DURATION_MAP.values()
@@ -324,7 +322,6 @@ def _validate_model_info(model_info: dict[str, Any]) -> None:
 
 def get_model_info() -> ModelInfo:
     """Load, validate, and cache packaged model metadata."""
-    # A module-level cache keeps packaged metadata loading to one read per process.
     global _model_info_cache  # noqa: PLW0603
 
     if _model_info_cache is None:
@@ -339,26 +336,19 @@ def get_model_info() -> ModelInfo:
     return deepcopy(_model_info_cache)
 
 
+def _read_prompt(filename: str) -> str:
+    prompts = resources.files("conductor_core.resources").joinpath("prompts")
+    return prompts.joinpath(filename).read_text(encoding="utf-8")
+
+
 def get_loop_prompt() -> str:
     """Load the packaged default loop generation prompt."""
-    prompt_resource = (
-        resources.files("conductor_core.resources")
-        .joinpath("prompts")
-        .joinpath("loop_gen.txt")
-    )
-    with prompt_resource.open("r", encoding="utf-8") as prompt_file:
-        return prompt_file.read()
+    return _read_prompt("loop_gen.txt")
 
 
 def get_variation_prompt() -> str:
     """Load the packaged default variation generation prompt."""
-    prompt_resource = (
-        resources.files("conductor_core.resources")
-        .joinpath("prompts")
-        .joinpath("variation_gen.txt")
-    )
-    with prompt_resource.open("r", encoding="utf-8") as prompt_file:
-        return prompt_file.read()
+    return _read_prompt("variation_gen.txt")
 
 
 def split_reported_cache_tokens(
@@ -467,7 +457,6 @@ def scale(scale_letter: str, scale_mode: str) -> list[str]:
     Raises:
         ValueError: If the scale letter or mode is invalid.
     """
-    # Find the starting pitch class of the scale letter
     start_index = None
     for i, enharmonics in enumerate(ENHARMONIC_NOTE_NAMES):
         if scale_letter in enharmonics:
