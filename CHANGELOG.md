@@ -8,6 +8,12 @@ while its public API is still in initial development.
 
 ## [Unreleased]
 
+## [0.30.2] - 2026-12-31
+
+### Changed
+
+- List Anthropic models by announcement date, newest first.
+
 ## [0.30.1] - 2026-12-30
 
 ### Fixed
