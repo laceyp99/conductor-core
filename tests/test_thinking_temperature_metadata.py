@@ -7,7 +7,7 @@ from unittest.mock import Mock
 import pytest
 from thinking_requests import THINKING_MODELS, capture_thinking_request
 
-from conductor_core import music
+from conductor_core import model_registry, music
 
 REQUESTED_TEMPERATURE = 0.4
 
@@ -85,7 +85,7 @@ def test_model_metadata_rejects_invalid_temperature_fields(fields):
     }
 
     with pytest.raises(ValueError, match="temperature"):
-        music._validate_model_info(model_info)
+        model_registry._validate_model_info(model_info)
 
 
 @pytest.mark.parametrize("generation", ["loop", "variations"])

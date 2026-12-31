@@ -42,10 +42,23 @@ succeeds.
 
 - `src/conductor_core/engine.py`: end-to-end synchronous generation.
 - `src/conductor_core/config.py`: public configuration and result contracts.
+- `src/conductor_core/routing.py`: provider selection and normalized results.
 - `src/conductor_core/resources/model_list.json`: canonical provider metadata.
+- `src/conductor_core/model_registry.py`: types, validation, and loading for
+  that metadata.
 - `src/conductor_core/providers/`: provider request and parsing behavior.
+- `src/conductor_core/errors.py`: exceptions callers can catch.
+- `src/conductor_core/models.py`: `Loop`, `Bar`, `Chord`, and `Note`. These are
+  music models, not LLMs.
+- `src/conductor_core/chords.py`: chord voicing, timing, and dynamics.
+- `src/conductor_core/pitch.py`: note names and MIDI numbers. It imports nothing
+  from Core, so any module can import it.
+- `src/conductor_core/music.py`: scales, triads, durations, and prompt loading.
+  It re-exports `pitch` and `model_registry` names for consumers.
 - `src/conductor_core/midi.py`: loop/MIDI conversion.
 - `src/conductor_core/storage.py`: filesystem artifacts and history.
+- `src/conductor_core/variations.py`: variation batch results and usage.
+- `src/conductor_core/playback.py`: optional MP3 rendering and SoundFonts.
 - `tests/`: deterministic unit and package-boundary tests.
 - `.agents/skills/add-model-support/`: model-support workflow.
 

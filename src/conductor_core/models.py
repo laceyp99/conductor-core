@@ -15,6 +15,7 @@ from pydantic import (
 
 from conductor_core._warnings import WarningCollector
 from conductor_core.chords import ChordQuality, _expand_chord
+from conductor_core.pitch import note_name_to_pitch_class, pitch_to_midi_number
 
 SIXTEENTHS_PER_BAR = 16
 BARS_PER_LOOP = 4
@@ -78,9 +79,7 @@ class TimeInformation(BaseModel):
 # Note Objects
 def _validate_midi_pitch(note: "Note") -> "Note":
     """Ensure a pitch and octave identify an encodable MIDI note."""
-    from conductor_core.music import calculate_midi_number
-
-    midi_number = calculate_midi_number(note)
+    midi_number = pitch_to_midi_number(note.pitch, note.octave)
     if not 0 <= midi_number <= 127:
         raise ValueError(
             f"Pitch {note.pitch}{note.octave} maps to MIDI note {midi_number}; "
@@ -148,8 +147,6 @@ class Chord(BaseModel):
     @field_validator("root")
     @classmethod
     def validate_root(cls, value: str) -> str:
-        from conductor_core.music import note_name_to_pitch_class
-
         note_name_to_pitch_class(value)
         return value
 

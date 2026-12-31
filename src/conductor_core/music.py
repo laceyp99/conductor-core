@@ -1,15 +1,37 @@
+"""Scales, triads, durations, and packaged prompts.
+
+Consumers also import pitch helpers and model metadata from here, so this module
+re-exports them with ``name as name`` imports. Their code belongs in ``pitch`` and
+``model_registry``.
+"""
+
 import json
 from collections.abc import Mapping, Sequence
-from copy import deepcopy
 from importlib import resources
 from os import PathLike
-from typing import Any, NotRequired, cast
 
 from pydantic import JsonValue
 from typing_extensions import TypedDict
 
 from conductor_core.chords import ChordQuality
+from conductor_core.model_registry import THINKING_OFF_MODES as THINKING_OFF_MODES
+from conductor_core.model_registry import THINKING_OFF_TYPES as THINKING_OFF_TYPES
+from conductor_core.model_registry import ModelConfig as ModelConfig
+from conductor_core.model_registry import ModelCost as ModelCost
+from conductor_core.model_registry import ModelInfo as ModelInfo
+from conductor_core.model_registry import RateLimits as RateLimits
+from conductor_core.model_registry import get_model_info as get_model_info
 from conductor_core.models import Note
+from conductor_core.pitch import ENHARMONIC_NOTE_NAMES as ENHARMONIC_NOTE_NAMES
+from conductor_core.pitch import NOTE_NAMES as NOTE_NAMES
+from conductor_core.pitch import _clean_pitch_name
+from conductor_core.pitch import base_midi_numbers as base_midi_numbers
+from conductor_core.pitch import (
+    midi_number_to_name_and_octave as midi_number_to_name_and_octave,
+)
+from conductor_core.pitch import note_name_to_pitch_class as note_name_to_pitch_class
+from conductor_core.pitch import pitch_class_to_note as pitch_class_to_note
+from conductor_core.pitch import pitch_to_midi_number as pitch_to_midi_number
 
 
 class DurationDefinition(TypedDict):
@@ -18,124 +40,6 @@ class DurationDefinition(TypedDict):
     display: str
     aliases: list[str]
 
-
-ModelCost = TypedDict(
-    "ModelCost",
-    {
-        "input": float,
-        "output": float,
-        "cache": NotRequired[dict[str, float]],
-        "cached input": NotRequired[float],
-        "cache write": NotRequired[float],
-        "5m cache input": NotRequired[float],
-        "1h cache input": NotRequired[float],
-        "cache hits/refreshes": NotRequired[float],
-    },
-)
-
-
-class RateLimits(TypedDict):
-    RPM: int | None
-    TPM: int | None
-    RPD: int | None
-
-
-class ModelConfig(TypedDict):
-    extended_thinking: bool
-    max_tokens: int
-    cost: ModelCost
-    rate_limits: RateLimits
-    thinking_off: NotRequired[str | None]
-    temperature_supported: NotRequired[bool]
-    effort_options: NotRequired[list[str]]
-    max_thinking_budget: NotRequired[int]
-    min_thinking_budget: NotRequired[int]
-    thinking_fixed_temperature: NotRequired[float | None]
-    always_on_adaptive_thinking: NotRequired[bool]
-    thinking_off_type: NotRequired[str]
-
-
-class ModelInfo(TypedDict):
-    models: dict[str, dict[str, ModelConfig]]
-
-
-# Flat list of chromatic note names (pitch class 0-11, sharps only)
-NOTE_NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]
-
-# Enharmonic note name variants per pitch class (for scale spelling, validation, etc.)
-ENHARMONIC_NOTE_NAMES = [
-    ["B#", "C", "Dbb"],  # 0
-    ["C#", "Db", "B##"],  # 1
-    ["D", "C##", "Ebb"],  # 2
-    ["D#", "Eb", "Fbb"],  # 3
-    ["E", "Fb", "D##"],  # 4
-    ["E#", "F", "Gbb"],  # 5
-    ["F#", "Gb", "E##"],  # 6
-    ["G", "F##", "Abb"],  # 7
-    ["G#", "Ab"],  # 8
-    ["A", "G##", "Bbb"],  # 9
-    ["A#", "Bb", "Cbb"],  # 10
-    ["B", "Cb", "A##"],  # 11
-]
-# A dictionary that maps note names to their corresponding MIDI numbers
-base_midi_numbers = {
-    "C": 0,
-    "Dbb": 0,
-    "B♯♯": 13,
-    "B##": 13,
-    "C♯": 1,
-    "C#": 1,
-    "D♭": 1,
-    "Db": 1,
-    "C♯♯": 2,
-    "C##": 2,
-    "D": 2,
-    "Ebb": 2,
-    "D♯": 3,
-    "D#": 3,
-    "E♭": 3,
-    "Eb": 3,
-    "Fbb": 3,
-    "D♯♯": 4,
-    "D##": 4,
-    "E": 4,
-    "Fb": 4,
-    "F♭": 4,
-    "E♯": 5,
-    "E#": 5,
-    "F": 5,
-    "Gbb": 5,
-    "E♯♯": 6,
-    "E##": 6,
-    "F♯": 6,
-    "F#": 6,
-    "Gb": 6,
-    "G♭": 6,
-    "F♯♯": 7,
-    "F##": 7,
-    "G": 7,
-    "Abb": 7,
-    "G♯": 8,
-    "G#": 8,
-    "A♭": 8,
-    "Ab": 8,
-    "G♯♯": 9,
-    "G##": 9,
-    "A": 9,
-    "Bbb": 9,
-    "A♯": 10,
-    "A#": 10,
-    "B♭": 10,
-    "Bb": 10,
-    "Cbb": -2,
-    "A♯♯": 11,
-    "A##": 11,
-    "B": 11,
-    "Cb": -1,
-    "C♭": -1,
-    "B♯": 12,
-    "B#": 12,
-}
 
 # Scale intervals (semitones from root) for each mode
 SCALE_INTERVALS = {
@@ -184,159 +88,8 @@ INTERVAL_NAMES = [
     "M7",
 ]
 
-_model_info_cache: ModelInfo | None = None
-
-# What ``use_thinking=False`` sends: the provider's official "no reasoning"
-# setting, or the model's lowest effort when reasoning cannot be turned off.
-THINKING_OFF_MODES = ("disabled", "lowest_effort")
-
-# Model-specific ``thinking`` types that turn reasoning off in place of the
-# standard "disabled" type. Add a value here before using it in metadata.
-THINKING_OFF_TYPES = ("between_tools",)
-
 # Batch history identifies the prompt revision independently of its filename.
 VARIATION_PROMPT_VERSION = "variation_gen_v3"
-
-
-def _validate_model_info(model_info: dict[str, Any]) -> None:
-    """Validate invariants for packaged, selectable cloud-model metadata."""
-    models_by_provider = model_info.get("models")
-    if not isinstance(models_by_provider, dict):
-        raise ValueError("model metadata must contain a 'models' object")
-
-    expected_rate_limit_fields = {"RPM", "TPM", "RPD"}
-    for provider, models in models_by_provider.items():
-        if not isinstance(models, dict):
-            raise ValueError(f"model metadata for {provider} must be an object")
-
-        for model, model_config in models.items():
-            rate_limits = model_config.get("rate_limits")
-            model_label = f"{provider}/{model}"
-            always_on_adaptive_thinking = model_config.get(
-                "always_on_adaptive_thinking", False
-            )
-            if not isinstance(always_on_adaptive_thinking, bool):
-                raise ValueError(
-                    f"{model_label} always_on_adaptive_thinking must be a boolean"
-                )
-            fixed_temperature = model_config.get("thinking_fixed_temperature")
-            if fixed_temperature is not None and (
-                isinstance(fixed_temperature, bool)
-                or not isinstance(fixed_temperature, (int, float))
-                or fixed_temperature < 0
-            ):
-                raise ValueError(
-                    f"{model_label} thinking_fixed_temperature must be a "
-                    "non-negative number or null"
-                )
-            temperature_supported = model_config.get("temperature_supported", True)
-            if not isinstance(temperature_supported, bool):
-                raise ValueError(
-                    f"{model_label} temperature_supported must be a boolean"
-                )
-            if "extended_thinking" in model_config and not isinstance(
-                model_config["extended_thinking"], bool
-            ):
-                raise ValueError(f"{model_label} extended_thinking must be a boolean")
-            if fixed_temperature is not None and not temperature_supported:
-                raise ValueError(
-                    f"{model_label} cannot set thinking_fixed_temperature when "
-                    "temperature_supported is false"
-                )
-            thinking_off = model_config.get("thinking_off")
-            if model_config.get("extended_thinking"):
-                if thinking_off not in THINKING_OFF_MODES:
-                    raise ValueError(
-                        f"{model_label} thinking_off must be one of: "
-                        f"{', '.join(THINKING_OFF_MODES)}"
-                    )
-            elif thinking_off is not None:
-                raise ValueError(
-                    f"{model_label} thinking_off requires extended_thinking"
-                )
-            if not isinstance(rate_limits, dict):
-                raise ValueError(f"{model_label} must define rate_limits")
-            if set(rate_limits) != expected_rate_limit_fields:
-                raise ValueError(
-                    f"{model_label} rate_limits must contain exactly RPM, TPM, and RPD"
-                )
-
-            for field in ("RPM", "TPM", "RPD"):
-                value = rate_limits[field]
-                if value is not None and (
-                    isinstance(value, bool) or not isinstance(value, int) or value <= 0
-                ):
-                    raise ValueError(
-                        f"{model_label} {field} must be a positive integer or null"
-                    )
-
-            # These fields form the public metadata contract consumed by routing
-            # and provider cost calculations.
-            if "extended_thinking" not in model_config:
-                raise ValueError(f"{model_label} extended_thinking must be a boolean")
-            max_tokens = model_config.get("max_tokens")
-            if (
-                isinstance(max_tokens, bool)
-                or not isinstance(max_tokens, int)
-                or max_tokens <= 0
-            ):
-                raise ValueError(f"{model_label} max_tokens must be a positive integer")
-            effort_options = model_config.get("effort_options", [])
-            if not isinstance(effort_options, list) or not all(
-                isinstance(effort, str) for effort in effort_options
-            ):
-                raise ValueError(
-                    f"{model_label} effort_options must be a list of strings"
-                )
-            for field in ("max_thinking_budget", "min_thinking_budget"):
-                if field not in model_config:
-                    continue
-                value = model_config[field]
-                if isinstance(value, bool) or not isinstance(value, int):
-                    raise ValueError(f"{model_label} {field} must be an integer")
-            if (
-                "thinking_off_type" in model_config
-                and model_config["thinking_off_type"] not in THINKING_OFF_TYPES
-            ):
-                raise ValueError(
-                    f"{model_label} thinking_off_type must be one of: "
-                    f"{', '.join(THINKING_OFF_TYPES)}"
-                )
-            cost = model_config.get("cost")
-            if not isinstance(cost, dict) or not all(
-                isinstance(cost.get(field), (int, float))
-                and not isinstance(cost.get(field), bool)
-                for field in ("input", "output")
-            ):
-                raise ValueError(
-                    f"{model_label} cost must include numeric input and output"
-                )
-            for field, value in cost.items():
-                if field == "cache":
-                    if not isinstance(value, dict) or not all(
-                        isinstance(rate, (int, float)) and not isinstance(rate, bool)
-                        for rate in value.values()
-                    ):
-                        raise ValueError(f"{model_label} cache costs must be numeric")
-                elif not isinstance(value, (int, float)) or isinstance(value, bool):
-                    raise ValueError(f"{model_label} {field} cost must be numeric")
-
-
-def get_model_info() -> ModelInfo:
-    """Load, validate, and cache packaged model metadata."""
-    # A module-level cache keeps packaged metadata loading to one read per process.
-    global _model_info_cache  # noqa: PLW0603
-
-    if _model_info_cache is None:
-        model_info_resource = resources.files("conductor_core.resources").joinpath(
-            "model_list.json"
-        )
-        with model_info_resource.open("r", encoding="utf-8") as model_file:
-            model_info = json.load(model_file)
-        _validate_model_info(model_info)
-        _model_info_cache = cast(ModelInfo, model_info)
-
-    return deepcopy(_model_info_cache)
 
 
 def get_loop_prompt() -> str:
@@ -373,54 +126,6 @@ def split_reported_cache_tokens(
     total = max(total_tokens or 0, 0)
     cached = min(max(cached_tokens or 0, 0), total)
     return total - cached, cached
-
-
-def pitch_class_to_note(pc: int) -> str:
-    """Convert a pitch class integer (0-11) to a note name.
-
-    Args:
-        pc (int): Pitch class (0 = C, 1 = C#, ..., 11 = B).
-
-    Returns:
-        str: Note name string (sharp spelling).
-    """
-    return NOTE_NAMES[pc % 12]
-
-
-def _clean_pitch_name(name: str) -> str:
-    """Normalize a pitch name to the ASCII spelling used by ``base_midi_numbers``.
-
-    Strips whitespace and maps unicode accidentals and ``x`` (double sharp) to
-    ``#``/``b`` so ``"C𝄪"``, ``"Cx"``, and ``"C##"`` all resolve the same way.
-    """
-    return (
-        name.strip()
-        .replace("♯", "#")
-        .replace("♭", "b")
-        .replace("𝄪", "##")
-        .replace("x", "##")
-        .replace("𝄫", "bb")
-    )
-
-
-def note_name_to_pitch_class(name: str) -> int:
-    """Convert a note name to its pitch class using base_midi_numbers.
-
-    Supports ASCII and unicode sharps/flats, double sharps, etc.
-
-    Args:
-        name (str): Note name (e.g. "C", "F#", "Eb", "G##", "Cx", "D𝄫").
-
-    Returns:
-        int: Pitch class (0-11).
-
-    Raises:
-        ValueError: If the note name is not recognized.
-    """
-    pc = base_midi_numbers.get(_clean_pitch_name(name))
-    if pc is None:
-        raise ValueError(f"Unrecognized note name: {name}")
-    return pc % 12
 
 
 def pitch_class_to_interval(pc: int, root_pc: int) -> str:
@@ -575,29 +280,6 @@ def calculate_midi_number(note: Note) -> int:
         int: A MIDI number that corresponds to the note.
     """
     return pitch_to_midi_number(note.pitch, note.octave)
-
-
-def pitch_to_midi_number(pitch: str, octave: int) -> int:
-    """Resolve a spelled pitch before range checks or whole-chord octave shifts."""
-    cleaned_pitch = _clean_pitch_name(pitch)
-    if cleaned_pitch not in base_midi_numbers:
-        raise ValueError(f"Unrecognized note name: {pitch}")
-    base_number = base_midi_numbers[cleaned_pitch]
-    return base_number + ((octave + 1) * 12)
-
-
-def midi_number_to_name_and_octave(midi_number: int) -> tuple[str, int]:
-    """Converts a MIDI number to a note name and octave.
-
-    Args:
-        midi_number (int): The MIDI number to convert.
-
-    Returns:
-        note_name (str): The note name corresponding to the MIDI number.
-        octave (int): The octave of the note corresponding to the MIDI number.
-    """
-    octave = midi_number // 12 - 1
-    return pitch_class_to_note(midi_number), octave
 
 
 def midi_to_note_name(midi_numbers: list[int]) -> list[str]:

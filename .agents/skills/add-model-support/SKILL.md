@@ -26,7 +26,7 @@ semantics, provider checks, and OpenRouter-specific evidence requirements.
 
 Start with the nearest comparable entry under the same provider in
 `src/conductor_core/resources/model_list.json`. Preserve the schema enforced
-by `music._validate_model_info`. Inspect the adapter for loop and variation
+by `model_registry._validate_model_info`. Inspect the adapter for loop and variation
 requests, parsing, and cost calculation. If the current path handles the
 model, leave the adapter, routing, and dependencies alone.
 

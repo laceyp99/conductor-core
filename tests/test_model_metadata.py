@@ -1,6 +1,6 @@
 import pytest
 
-from conductor_core import music
+from conductor_core import model_registry, music
 
 
 def test_model_info_results_are_isolated_from_caller_mutations():
@@ -79,7 +79,7 @@ def test_model_metadata_rejects_non_boolean_always_on_adaptive_thinking():
     with pytest.raises(
         ValueError, match="always_on_adaptive_thinking must be a boolean"
     ):
-        music._validate_model_info(model_info)
+        model_registry._validate_model_info(model_info)
 
 
 @pytest.mark.parametrize(
@@ -104,7 +104,7 @@ def test_model_metadata_validation_rejects_invalid_rate_limits(rate_limits, mess
     }
 
     with pytest.raises(ValueError, match=message):
-        music._validate_model_info(model_info)
+        model_registry._validate_model_info(model_info)
 
 
 @pytest.mark.parametrize(
@@ -129,4 +129,6 @@ def test_model_metadata_rejects_invalid_public_fields(field, value, message):
     model_config[field] = value
 
     with pytest.raises(ValueError, match=message):
-        music._validate_model_info({"models": {"Cloud": {"model": model_config}}})
+        model_registry._validate_model_info(
+            {"models": {"Cloud": {"model": model_config}}}
+        )

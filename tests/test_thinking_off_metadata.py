@@ -3,7 +3,7 @@
 import pytest
 from thinking_requests import THINKING_MODELS, capture_thinking_request
 
-from conductor_core import music
+from conductor_core import model_registry, music
 
 
 def _reasoning_disabled(provider, model_config, request):
@@ -85,4 +85,4 @@ def test_model_metadata_rejects_invalid_thinking_off(fields):
     }
 
     with pytest.raises(ValueError, match="thinking_off"):
-        music._validate_model_info(model_info)
+        model_registry._validate_model_info(model_info)

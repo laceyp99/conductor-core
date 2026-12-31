@@ -8,6 +8,7 @@ from enum import StrEnum
 from typing import TYPE_CHECKING
 
 from conductor_core._warnings import WarningCollector
+from conductor_core.pitch import midi_number_to_name_and_octave, pitch_to_midi_number
 
 if TYPE_CHECKING:
     from conductor_core.models import Chord, Note
@@ -72,8 +73,6 @@ def _velocity_at(chord: Chord, index: int, count: int) -> int:
 
 
 def _pitches(chord: Chord, correct: Callable[[str, str], None]) -> list[int]:
-    from conductor_core.music import pitch_to_midi_number
-
     root = pitch_to_midi_number(chord.root, chord.octave)
     pitches = [root + step for step in _INTERVALS[chord.quality]]
     rule = _VOICINGS[chord.voicing]
@@ -124,7 +123,6 @@ def _expand_chord(
         SixteenthNote,
         TimeInformation,
     )
-    from conductor_core.music import midi_number_to_name_and_octave
 
     def correct(category: str, message: str) -> None:
         location = f"Bar {bar}, " if bar is not None else ""
