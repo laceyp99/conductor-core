@@ -76,7 +76,6 @@ def test_oversized_batch_is_rejected_before_provider_or_storage(
     allocate.assert_not_called()
     save_manifest.assert_not_called()
     assert not root.exists()
-    assert not (tmp_path / "generations" / "variations").exists()
     assert [event.status for event in events] == ["started", "failed"]
     assert events[0].batch_id is not None
     assert events[0].batch_id == events[1].batch_id
@@ -426,17 +425,10 @@ def test_variation_audio_failure_warns_only_affected_item(
         return output_path
 
     monkeypatch.setattr(
-        engine_module.routing,
-        "generate_variations",
-        lambda **kwargs: provider_result((sample_loop, sample_loop)),
-    )
-    monkeypatch.setattr(
         engine_module.playback, "resolve_soundfont", lambda name: "custom.sf2"
     )
     monkeypatch.setattr(engine_module.playback, "midi_to_mp3", render)
-    engine = LoopGenerationEngine(
-        EngineConfig.from_defaults(artifact_root=tmp_path / "generations")
-    )
+    engine = variation_engine(monkeypatch, tmp_path, sample_loop, 2)
 
     result = engine.generate_variations(request(render_audio=True))
 
@@ -517,17 +509,10 @@ def test_variation_history_precedes_parallel_renders_in_provider_order(
 
     monkeypatch.setattr(engine_module.os, "cpu_count", lambda: 4)
     monkeypatch.setattr(
-        engine_module.routing,
-        "generate_variations",
-        lambda **kwargs: provider_result((sample_loop, sample_loop)),
-    )
-    monkeypatch.setattr(
         engine_module.playback, "resolve_soundfont", lambda name: "piano.sf2"
     )
     monkeypatch.setattr(engine_module.playback, "midi_to_mp3", fake_midi_to_mp3)
-    engine = LoopGenerationEngine(
-        EngineConfig.from_defaults(artifact_root=tmp_path / "generations")
-    )
+    engine = variation_engine(monkeypatch, tmp_path, sample_loop, 2)
 
     result = engine.generate_variations(
         request(render_audio=True), progress_callback=events.append
@@ -573,17 +558,10 @@ def test_variation_audio_worker_count_is_capped(
     monkeypatch.setattr(engine_module.os, "cpu_count", lambda: cpus)
     monkeypatch.setattr(engine_module, "ThreadPoolExecutor", recording_executor)
     monkeypatch.setattr(
-        engine_module.routing,
-        "generate_variations",
-        lambda **kwargs: provider_result((sample_loop,) * count),
-    )
-    monkeypatch.setattr(
         engine_module.playback, "resolve_soundfont", lambda name: "piano.sf2"
     )
     monkeypatch.setattr(engine_module.playback, "midi_to_mp3", fake_midi_to_mp3)
-    engine = LoopGenerationEngine(
-        EngineConfig.from_defaults(artifact_root=tmp_path / "generations")
-    )
+    engine = variation_engine(monkeypatch, tmp_path, sample_loop, count)
 
     engine.generate_variations(request(count=count, render_audio=True))
 

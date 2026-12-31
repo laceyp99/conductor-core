@@ -257,14 +257,9 @@ def test_save_messages_to_json_normalizes_suffix_and_round_trips_utf8(
 ):
     output_path = tmp_path / filename
     messages = [{"content": "Lydian ♯4 and “quotes”"}]
-    expected_path = (
-        output_path
-        if output_path.suffix == ".json"
-        else output_path.with_suffix(".json")
-    )
+    expected_path = tmp_path / "messages.json"
 
     utils.save_messages_to_json(messages, output_path)
 
-    assert expected_path.exists()
     assert json.loads(expected_path.read_text(encoding="utf-8")) == messages
     assert (tmp_path / "messages.json.json").exists() is False

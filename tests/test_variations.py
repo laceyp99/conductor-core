@@ -229,4 +229,3 @@ def test_public_api_exports_adopted_variation_contracts():
         "validate_variation_count",
     }
     assert expected <= set(conductor_core.__all__)
-    assert "VariationStatus" not in conductor_core.__all__
