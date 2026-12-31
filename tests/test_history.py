@@ -22,11 +22,6 @@ def isolated_history_dir(monkeypatch, tmp_path):
     return generations_dir
 
 
-def _write_binary_file(path: Path, content: bytes = b"test-data"):
-    path.write_bytes(content)
-    return path
-
-
 def _generation_fields(*, prompt: str = "prompt", key: str = "C", scale: str = "major"):
     return {
         "prompt": prompt,
@@ -43,13 +38,6 @@ def _write_generation_metadata(
     *,
     gen_id: str,
     timestamp: datetime,
-    prompt: str = "prompt",
-    key: str = "C",
-    scale: str = "major",
-    model: str = "model",
-    provider: str = "OpenAI",
-    temperature: float = 0.0,
-    cost: float | None = None,
     soundfont: str | None = None,
     omit_fields: set[str] | None = None,
 ):
@@ -59,13 +47,7 @@ def _write_generation_metadata(
     metadata = history.GenerationMetadata(
         id=gen_id,
         timestamp=timestamp,
-        prompt=prompt,
-        key=key,
-        scale=scale,
-        model=model,
-        provider=provider,
-        temperature=temperature,
-        cost=cost,
+        **_generation_fields(),
         midi_path=str(gen_dir / "loop.mid"),
         audio_path=str(gen_dir / "loop.mp3"),
         soundfont=soundfont,
@@ -194,8 +176,8 @@ def test_finalize_generation_persists_metadata_for_direct_written_artifacts(
     monkeypatch.setattr(history, "_generate_id", lambda: "fixed_id")
 
     workspace = history.create_generation_workspace()
-    _write_binary_file(Path(workspace.midi_path), b"midi")
-    _write_binary_file(Path(workspace.audio_path), b"audio")
+    Path(workspace.midi_path).write_bytes(b"midi")
+    Path(workspace.audio_path).write_bytes(b"audio")
     Path(workspace.messages_path).write_text("[]", encoding="utf-8")
 
     metadata = history.finalize_generation(
@@ -303,8 +285,8 @@ def test_failed_render_omits_audio_without_unlinking_shared_file(
 ):
     monkeypatch.setattr(history, "_generate_id", lambda: "fixed_id")
     workspace = history.create_generation_workspace()
-    _write_binary_file(Path(workspace.midi_path), b"midi")
-    _write_binary_file(Path(workspace.audio_path), b"partial")
+    Path(workspace.midi_path).write_bytes(b"midi")
+    Path(workspace.audio_path).write_bytes(b"partial")
 
     metadata = history.finalize_generation(
         workspace,
@@ -672,7 +654,7 @@ def test_finalize_generation_replaces_hard_linked_metadata_without_overwriting_t
     store = history.FilesystemArtifactStore(tmp_path / "generations")
     monkeypatch.setattr(history, "_generate_id", lambda: "fixed_id")
     workspace = store.create_generation_workspace()
-    _write_binary_file(Path(workspace.midi_path), b"midi")
+    Path(workspace.midi_path).write_bytes(b"midi")
     victim = tmp_path / "victim.txt"
     victim.write_text("keep", encoding="utf-8")
     os.link(victim, workspace.metadata_path)
@@ -709,7 +691,7 @@ def test_cleanup_generation_workspace_removes_only_unfinalized_directories(
     assert not (isolated_history_dir / "gen_fixed_id").exists()
 
     workspace = history.create_generation_workspace()
-    _write_binary_file(Path(workspace.midi_path), b"midi")
+    Path(workspace.midi_path).write_bytes(b"midi")
     history.finalize_generation(workspace, **_generation_fields())
 
     assert history.cleanup_generation_workspace(workspace) is False
@@ -721,7 +703,7 @@ def test_store_rejects_workspace_from_another_artifact_root(tmp_path, monkeypatc
     second_store = history.FilesystemArtifactStore(tmp_path / "second")
     monkeypatch.setattr(history, "_generate_id", lambda: "fixed_id")
     workspace = first_store.create_generation_workspace()
-    _write_binary_file(Path(workspace.midi_path), b"midi")
+    Path(workspace.midi_path).write_bytes(b"midi")
 
     with pytest.raises(ValueError, match="does not match generation"):
         second_store.finalize_generation(workspace, **_generation_fields())
@@ -841,8 +823,8 @@ def test_load_history_skips_missing_midi_and_preserves_valid_neighbors(
 def test_load_history_allows_missing_optional_artifacts(tmp_path):
     store = history.FilesystemArtifactStore(tmp_path / "generations")
     workspace = store.create_generation_workspace()
-    _write_binary_file(Path(workspace.midi_path), b"midi")
-    _write_binary_file(Path(workspace.audio_path), b"audio")
+    Path(workspace.midi_path).write_bytes(b"midi")
+    Path(workspace.audio_path).write_bytes(b"audio")
     Path(workspace.messages_path).write_text("[]", encoding="utf-8")
     store.finalize_generation(
         workspace,
@@ -907,8 +889,8 @@ def test_copied_history_reconstructs_artifact_paths_under_new_root(
     source_store = history.FilesystemArtifactStore(source_root, max_generations=None)
     monkeypatch.setattr(history, "_generate_id", lambda: "fixed_id")
     workspace = source_store.create_generation_workspace()
-    _write_binary_file(Path(workspace.midi_path), b"midi")
-    _write_binary_file(Path(workspace.audio_path), b"audio")
+    Path(workspace.midi_path).write_bytes(b"midi")
+    Path(workspace.audio_path).write_bytes(b"audio")
     Path(workspace.messages_path).write_text("[]", encoding="utf-8")
     source_store.finalize_generation(
         workspace,
@@ -1268,7 +1250,7 @@ def test_enforce_limit_does_not_delete_active_workspace(tmp_path, monkeypatch):
     store = history.FilesystemArtifactStore(root, max_generations=1)
     monkeypatch.setattr(history, "_generate_id", lambda: "active")
     active_workspace = store.create_generation_workspace()
-    _write_binary_file(Path(active_workspace.midi_path), b"active-midi")
+    Path(active_workspace.midi_path).write_bytes(b"active-midi")
     finalize_generation(store, "completed", monkeypatch, midi=b"completed-midi")
 
     assert Path(active_workspace.midi_path).read_bytes() == b"active-midi"
@@ -1343,8 +1325,8 @@ def test_filesystem_artifact_store_uses_instance_root(tmp_path, monkeypatch):
 
     first_workspace = first_store.create_generation_workspace()
     second_workspace = second_store.create_generation_workspace()
-    _write_binary_file(Path(first_workspace.midi_path), b"first-midi")
-    _write_binary_file(Path(second_workspace.midi_path), b"second-midi")
+    Path(first_workspace.midi_path).write_bytes(b"first-midi")
+    Path(second_workspace.midi_path).write_bytes(b"second-midi")
 
     first_metadata = first_store.finalize_generation(
         workspace=first_workspace,

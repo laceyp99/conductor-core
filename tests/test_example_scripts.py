@@ -173,7 +173,7 @@ def test_generate_variations_cli_exits_nonzero_after_printing_unsaved_loop(
     engine.generate_variations.return_value = batch_result
     script = str(SCRIPTS_ROOT / "generate_variations.py")
     monkeypatch.syspath_prepend(str(SCRIPTS_ROOT))
-    monkeypatch.setattr("conductor_core.LoopGenerationEngine", lambda config: engine)
+    monkeypatch.setattr("conductor_core.LoopGenerationEngine", lambda: engine)
     monkeypatch.setattr(sys, "argv", [script])
 
     with pytest.raises(SystemExit) as error:
@@ -221,7 +221,7 @@ def test_paid_example_cli_passes_request_options(
         generate.return_value = batch_result
 
     monkeypatch.syspath_prepend(str(SCRIPTS_ROOT))
-    monkeypatch.setattr("conductor_core.LoopGenerationEngine", lambda config: engine)
+    monkeypatch.setattr("conductor_core.LoopGenerationEngine", lambda: engine)
     monkeypatch.setattr(sys, "argv", argv)
     runpy.run_path(str(script), run_name="__main__")
 
@@ -260,7 +260,9 @@ def test_example_cli_prints_unicode_warnings_to_legacy_encoding(
     output = io.BytesIO()
     script = str(SCRIPTS_ROOT / f"{name}.py")
     monkeypatch.syspath_prepend(str(SCRIPTS_ROOT))
-    monkeypatch.setattr("conductor_core.LoopGenerationEngine", lambda config: engine)
+    monkeypatch.setattr(
+        "conductor_core.LoopGenerationEngine", lambda config=None: engine
+    )
     monkeypatch.setattr(sys, "argv", [script, "gpt-6-sol", "--provider", "OpenAI"])
     monkeypatch.setattr(sys, "stdout", io.TextIOWrapper(output, encoding="cp1252"))
 

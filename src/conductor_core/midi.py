@@ -61,9 +61,7 @@ def loop_to_midi(midi: MidiFile, loop: objects.Loop) -> list[str]:
 
     collector = WarningCollector()
 
-    # Create a new track to hold the MIDI messages of the Loop
     track = MidiTrack()
-    # Calculated ticks per sixteenth note, based on provided ticks per beat (quarter note).
     ticks_per_sixteenth = _export_ticks_per_sixteenth(midi.ticks_per_beat)
     bar_length = 16 * ticks_per_sixteenth
     final_bar_ticks = 4 * bar_length
@@ -129,7 +127,6 @@ def loop_to_midi(midi: MidiFile, loop: objects.Loop) -> list[str]:
             )
             continue
 
-        # Convert the note's time information to absolute ticks.
         note_start_tick = bar_offset + (start_beat - 1) * ticks_per_sixteenth
         # An edit after validation can push a rolled attack past the last bar.
         if note_start_tick >= final_bar_ticks:
@@ -185,16 +182,11 @@ def loop_to_midi(midi: MidiFile, loop: objects.Loop) -> list[str]:
     # Sort events by time; for equal timestamps, note_off is processed before note_on.
     events.sort(key=lambda ev: (ev[0], 0 if ev[1] == "note_off" else 1))
 
-    # Convert absolute times to delta times for the MIDI messages.
     prev_tick = 0
-    # Iterate through the sorted events and create MIDI messages.
     for event_time, event_type, note_num, velocity in events:
-        # Calculate the delta time from the previous event.
         delta_time = event_time - prev_tick
 
-        # Create the MIDI message using the delta time.
         msg = Message(event_type, note=note_num, velocity=velocity, time=delta_time)
-        # Append the message to the track and update previous tick.
         track.append(msg)
         prev_tick = event_time
 
@@ -204,7 +196,6 @@ def loop_to_midi(midi: MidiFile, loop: objects.Loop) -> list[str]:
     else:
         track.append(MetaMessage("end_of_track", time=0))
 
-    # Append the track to the MIDI file.
     midi.tracks.append(track)
     messages = collector.messages()
     for message in messages:
@@ -227,7 +218,6 @@ def midi_to_loop(midi_filename: str | PathLike[str]) -> objects.Loop:
     Raises:
         ValueError: If the file uses format 2 independent patterns or unsupported timing.
     """
-    # Load the MIDI file and set some basic time parameters.
     midi = MidiFile(midi_filename)
     if midi.type == 2:
         raise ValueError(
@@ -238,41 +228,32 @@ def midi_to_loop(midi_filename: str | PathLike[str]) -> objects.Loop:
     _validate_import_ppq(ticks_per_beat)
     loop_end_tick = objects.BARS_PER_LOOP * 4 * ticks_per_beat
 
-    # Merge all tracks and compute absolute time for each message.
     merged = merge_tracks(midi.tracks)
     absolute_time = 0
     active_notes = {}  # (MIDI channel, note number) -> list of (start_tick, velocity)
     note_events = []  # Collection of tuples: (note_number, start_tick, end_tick, velocity)
 
-    # Iterate through the merged messages to process note events.
     for msg in merged:
         absolute_time += msg.time
-        # Handle note_on messages.
         if msg.type == "note_on":
             note_key = (msg.channel, msg.note)
-            # If velocity is greater than 0, it's a note_on event.
             if msg.velocity > 0:
                 active_notes.setdefault(note_key, []).append(
                     (absolute_time, msg.velocity)
                 )
             else:
                 # A note_on with velocity 0 signifies note_off.
-                # Check if the note is active and remove it from the active notes.
                 if active_notes.get(note_key):
                     start_tick, velocity = active_notes[note_key].pop(0)
                     note_events.append((msg.note, start_tick, absolute_time, velocity))
-        # Handle note_off messages.
         elif msg.type == "note_off":
             note_key = (msg.channel, msg.note)
             if active_notes.get(note_key):
-                # Check if the note is active and remove it from the active notes.
                 start_tick, velocity = active_notes[note_key].pop(0)
                 note_events.append((msg.note, start_tick, absolute_time, velocity))
 
-    # Create empty bars for the first four bars.
     bars = {0: [], 1: [], 2: [], 3: []}
 
-    # Process each note event and assign it to the appropriate bar.
     for note_number, start_tick, recorded_end_tick, velocity in note_events:
         # The public Loop model is exactly four bars. Preserve sustained notes
         # within that window and clip a MIDI note-off beyond it, matching the
@@ -287,15 +268,11 @@ def midi_to_loop(midi_filename: str | PathLike[str]) -> objects.Loop:
             1, (duration_ticks + ticks_per_beat - 1) // ticks_per_beat
         )
 
-        # Determine the bar (each bar has 16 sixteenth notes).
         bar_index = (start_sixteenth - 1) // 16
-        if bar_index < 0 or bar_index > 3:
-            continue  # Skip notes outside the first four bars.
 
         # Compute the relative start within the bar (1-16).
         relative_start = ((start_sixteenth - 1) % 16) + 1
 
-        # Convert the MIDI note number to pitch name and octave.
         pitch_name, octave = utils.midi_number_to_name_and_octave(note_number)
 
         time_info = objects.TimeInformation(
@@ -306,7 +283,6 @@ def midi_to_loop(midi_filename: str | PathLike[str]) -> objects.Loop:
         )
         bars[bar_index].append(note_obj)
 
-    # Build the loop object using the processed bars.
     return objects.Loop(
         Bar_1=objects.Bar(num=1, notes=bars[0]),
         Bar_2=objects.Bar(num=2, notes=bars[1]),

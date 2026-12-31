@@ -135,14 +135,11 @@ def test_routing_forwards_ollama_num_ctx(monkeypatch, generation, sample_loop):
 
 
 def test_context_error_reports_requested_num_ctx(monkeypatch):
-    calls = []
     completion = SimpleNamespace(
         done_reason="length",
         message=SimpleNamespace(content="", thinking=None),
     )
-    client = SimpleNamespace(
-        close=Mock(), chat=lambda **kwargs: calls.append(kwargs) or completion
-    )
+    client = SimpleNamespace(close=Mock(), chat=Mock(return_value=completion))
     monkeypatch.setattr(ollama, "initialize_ollama_client", lambda **kwargs: client)
 
     with pytest.raises(ProviderContextLengthError) as exc_info:

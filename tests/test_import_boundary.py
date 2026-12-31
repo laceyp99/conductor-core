@@ -4,10 +4,20 @@ import sys
 from pathlib import Path
 
 
-def test_core_import_does_not_load_ui_eval_or_provider_sdk_modules():
+def _run_isolated(code):
     core_src = Path(__file__).resolve().parents[1] / "src"
     env = os.environ.copy()
     env["PYTHONPATH"] = str(core_src)
+    return subprocess.run(
+        [sys.executable, "-c", code],
+        check=True,
+        capture_output=True,
+        text=True,
+        env=env,
+    )
+
+
+def test_core_import_does_not_load_ui_eval_or_provider_sdk_modules():
     # Provider SDKs load on the first request to that provider.
     code = (
         "import conductor_core, sys; "
@@ -16,21 +26,11 @@ def test_core_import_does_not_load_ui_eval_or_provider_sdk_modules():
         "print(sorted(name for name in blocked if name in sys.modules))"
     )
 
-    result = subprocess.run(
-        [sys.executable, "-c", code],
-        check=True,
-        capture_output=True,
-        text=True,
-        env=env,
-    )
-
+    result = _run_isolated(code)
     assert result.stdout.strip() == "[]"
 
 
 def test_missing_provider_sdks_keep_imports_safe_and_generation_errors_actionable():
-    core_src = Path(__file__).resolve().parents[1] / "src"
-    env = os.environ.copy()
-    env["PYTHONPATH"] = str(core_src)
     code = """
 import importlib.abc
 import sys
@@ -53,10 +53,4 @@ for provider, extra in ((anthropic, 'anthropic'), (google, 'google'),
         else:
             raise AssertionError(f'{extra} did not report the missing SDK')
 """
-    subprocess.run(
-        [sys.executable, "-c", code],
-        check=True,
-        capture_output=True,
-        text=True,
-        env=env,
-    )
+    _run_isolated(code)

@@ -1,5 +1,3 @@
-from pathlib import Path
-
 import pytest
 from mido import MidiFile
 
@@ -36,12 +34,7 @@ def note_factory():
 def loop_factory(note_factory):
     def factory(*, bars=None):
         if bars is None:
-            bars = [
-                [note_factory(pitch="C", start_beat=1, duration=16)],
-                [note_factory(pitch="E", start_beat=1, duration=16)],
-                [note_factory(pitch="G", start_beat=1, duration=16)],
-                [note_factory(pitch="B", start_beat=1, duration=16)],
-            ]
+            bars = [[note_factory(pitch=pitch)] for pitch in ("C", "E", "G", "B")]
 
         return Loop(
             Bar_1=Bar(num=1, notes=bars[0]),
@@ -64,7 +57,7 @@ def midi_builder(tmp_path):
         midi = MidiFile(ticks_per_beat=ticks_per_beat)
         loop_to_midi(midi, loop)
 
-        midi_path = Path(tmp_path) / filename
+        midi_path = tmp_path / filename
         midi.save(midi_path)
         return midi_path
 

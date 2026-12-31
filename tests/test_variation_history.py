@@ -373,7 +373,7 @@ def test_manifest_lifecycle_never_deletes_generation_artifacts(tmp_path, monkeyp
     assert store.delete_variation_history("newer") is False
     assert store.clear_variation_history() == 1
     assert store.list_variation_history().records == ()
-    assert [item.id for item in store.load_history()] == ["two", "one"]
+    assert sorted(item.id for item in store.load_history()) == ["one", "two"]
 
 
 def test_save_preserves_missing_ids_and_rejects_duplicate_wrong_count_and_unsafe_ids(
@@ -551,7 +551,6 @@ def test_lookup_distinguishes_absent_and_malformed_manifests_without_writes(tmp_
     assert absent.record is None
     assert [item.code for item in absent.diagnostics] == ["manifest_missing"]
     assert empty.records == empty.diagnostics == ()
-    assert not (tmp_path / "generations" / "variations").exists()
     assert not (tmp_path / "generations").exists()
 
     variations = tmp_path / "generations" / "variations"

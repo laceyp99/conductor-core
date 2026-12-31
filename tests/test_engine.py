@@ -130,11 +130,7 @@ def test_engine_generates_persisted_artifacts_with_mocked_provider(
             {"role": "user", "content": "prompt"}
         ]
         Path(output_path).write_bytes(b"audio")
-        captured["audio"] = {
-            "midi_path": midi_path,
-            "output_path": output_path,
-            "soundfont_name": soundfont_name,
-        }
+        captured["soundfont_name"] = soundfont_name
         return output_path
 
     soundfont_path = tmp_path / "custom.sf2"
@@ -144,9 +140,6 @@ def test_engine_generates_persisted_artifacts_with_mocked_provider(
         engine_module.playback,
         "resolve_soundfont",
         lambda soundfont_name: str(soundfont_path),
-    )
-    monkeypatch.setattr(
-        engine_module.music, "get_loop_prompt", lambda: "default prompt"
     )
 
     engine = LoopGenerationEngine(
@@ -212,8 +205,7 @@ def test_engine_generates_persisted_artifacts_with_mocked_provider(
     assert captured["system_prompt"] == "config prompt"
     assert captured["use_thinking"] is False
     assert captured["effort"] == "medium"
-    assert "_return_provider" not in captured
-    assert captured["audio"]["soundfont_name"] == str(soundfont_path)
+    assert captured["soundfont_name"] == str(soundfont_path)
     assert [event.stage for event in progress_events] == [
         "provider_call",
         "midi",

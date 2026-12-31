@@ -12,7 +12,6 @@ from the repository root. Importing this module does not make a provider call.
 import argparse
 
 from conductor_core import (
-    EngineConfig,
     LoopGenerationEngine,
     VariationGenerationRequest,
 )
@@ -63,8 +62,7 @@ def main(
 ):
     """Run the configured batch generation and return its result."""
     if engine is None:
-        config = EngineConfig.from_defaults()
-        engine = LoopGenerationEngine(config)
+        engine = LoopGenerationEngine()
 
     request = VariationGenerationRequest(
         key=KEY,
@@ -112,19 +110,15 @@ def main(
 
 
 if __name__ == "__main__":
-    from generate_midi import add_render_audio_argument, escape_unprintable_output
+    from generate_midi import (
+        add_model_arguments,
+        add_render_audio_argument,
+        escape_unprintable_output,
+    )
 
     escape_unprintable_output()
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("model", nargs="?", default=MODEL, help="Provider model ID")
-    parser.add_argument(
-        "--provider", default=PROVIDER, help="Provider (default: %(default)s)"
-    )
-    parser.add_argument(
-        "--effort",
-        default=EFFORT,
-        help="Model effort level, or off to turn thinking off (default: %(default)s)",
-    )
+    add_model_arguments(parser, model=MODEL, provider=PROVIDER, effort=EFFORT)
     parser.add_argument(
         "--count",
         type=int,
