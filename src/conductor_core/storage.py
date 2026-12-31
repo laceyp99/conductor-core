@@ -1051,8 +1051,15 @@ def finalize_generation(
 
 
 # Waiting writers keep the lock alive. Idle generations need no registry entry.
-_FINALIZE_LOCKS: WeakValueDictionary[str, RLock] = WeakValueDictionary()
-_FINALIZE_GUARD = Lock()
+_METADATA_LOCKS: WeakValueDictionary[str, RLock] = WeakValueDictionary()
+_METADATA_GUARD = Lock()
+
+
+def _metadata_lock(workspace: GenerationWorkspace) -> RLock:
+    """Serialize metadata read-modify-write operations for one generation."""
+    key = os.path.normcase(workspace.directory)
+    with _METADATA_GUARD:
+        return _METADATA_LOCKS.setdefault(key, RLock())
 
 
 def _finalize_generation(
@@ -1089,12 +1096,7 @@ def _finalize_generation(
             f"Missing MIDI file for generation: {workspace.midi_path}"
         ) from exc
 
-    lock_key = os.path.normcase(workspace.directory)
-    with _FINALIZE_GUARD:
-        lock = _FINALIZE_LOCKS.setdefault(lock_key, RLock())
-
-    # A metadata-only save must not overwrite a newer direct render outcome.
-    with lock:
+    with _metadata_lock(workspace):
         previous = None
         if audio_render_succeeded is None:
             try:
@@ -1335,6 +1337,12 @@ class GenerationAudioStage:
         _validate_artifact_file(staged_audio, required=True)
         if os.path.getsize(staged_audio) == 0:
             raise ValueError("staged audio must not be empty")
+        with _metadata_lock(self._workspace):
+            return self._commit_locked(staged_audio, soundfont)
+
+    def _commit_locked(
+        self, staged_audio: str, soundfont: str | None
+    ) -> GenerationMetadata:
         metadata = _load_generation_metadata(self._root, self._workspace.id)
         audio_path = _new_audio_path(self._workspace.directory)
         updated = metadata.model_copy(

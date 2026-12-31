@@ -484,6 +484,64 @@ def test_metadata_edit_serializes_with_direct_render(tmp_path, monkeypatch, succ
     assert saved.audio_status == ("present" if success else "not_rendered")
 
 
+@pytest.mark.parametrize(
+    "edit_first", [True, False], ids=["edit-first", "commit-first"]
+)
+def test_metadata_edit_and_staged_commit_preserve_both_updates(
+    tmp_path, monkeypatch, edit_first
+):
+    store = history.FilesystemArtifactStore(tmp_path)
+    workspace = store.create_generation_workspace()
+    Path(workspace.midi_path).write_bytes(b"midi")
+    Path(workspace.audio_path).write_bytes(b"old")
+    store.finalize_generation(workspace, **_generation_fields())
+    read = history._read_workspace_metadata
+    first_read = Event()
+    resume = Event()
+    second_started = Event()
+
+    def pause_first_read(workspace):
+        metadata = read(workspace)
+        if not first_read.is_set():
+            first_read.set()
+            assert resume.wait(timeout=5)
+        return metadata
+
+    with store.stage_generation_audio(workspace.id) as stage:
+        Path(stage.path).write_bytes(b"new")
+        monkeypatch.setattr(history, "_read_workspace_metadata", pause_first_read)
+
+        def update(edit):
+            if edit != edit_first:
+                second_started.set()
+            if edit:
+                return store.finalize_generation(
+                    workspace, **_generation_fields(prompt="edited")
+                )
+            return stage.commit(soundfont="new.sf2")
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            first = pool.submit(update, edit_first)
+            try:
+                assert first_read.wait(timeout=5)
+                second = pool.submit(update, not edit_first)
+                assert second_started.wait(timeout=5)
+                with pytest.raises(TimeoutError):
+                    second.result(timeout=0.2)
+            finally:
+                resume.set()
+            first.result()
+            second.result()
+
+    saved = store.get_generation(workspace.id)
+    assert saved is not None
+    assert saved.prompt == "edited"
+    assert saved.audio_status == "present"
+    assert saved.soundfont == "new.sf2"
+    assert saved.audio_path is not None
+    assert Path(saved.audio_path).read_bytes() == b"new"
+
+
 def test_metadata_retry_cannot_publish_a_failed_render(tmp_path):
     store = history.FilesystemArtifactStore(tmp_path)
     workspace = store.create_generation_workspace()

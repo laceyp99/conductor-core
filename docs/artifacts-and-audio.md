@@ -237,7 +237,8 @@ Later metadata saves keep the recorded preview, even while the MP3 is missing.
 If Core cannot read the existing record after retrying, the metadata edit
 fails without replacing it. To publish a new direct
 preview, pass `audio_render_succeeded=True` after writing it successfully.
-Core serializes direct finalizations of the same generation within one process.
+Within one process, direct finalizations and staged audio commits for the same
+generation take turns updating metadata. Rendering runs outside this lock.
 Across processes, callers must serialize those saves. Callers also control writes
 to the shared MP3 and must prevent overlapping writes to it.
 Prefer `stage_generation_audio()` for replacement previews so each attempt
