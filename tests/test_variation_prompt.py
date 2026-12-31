@@ -13,3 +13,5 @@ def test_get_variation_prompt_loads_standalone_batch_instructions():
     assert "duration" in prompt
     assert "beyond the end of bar 4" in prompt
     assert "Markdown" in prompt
+    assert "bass_first" in prompt
+    assert "keep dim even with a 7" in prompt

@@ -231,7 +231,7 @@ def test_generate_variations_persists_ordered_children_and_one_manifest(
     ("config_override", "request_override", "expected_prompt", "expected_version"),
     [
         ("config prompt", "request prompt", "request prompt", "override"),
-        (None, None, "packaged", "variation_gen_v2"),
+        (None, None, "packaged", "variation_gen_v3"),
     ],
     ids=["request-overrides-config", "packaged-default"],
 )
@@ -261,6 +261,24 @@ def test_variation_prompt_selection_and_recorded_version(
     result = engine.generate_variations(request(prompt_override=request_override))
     assert captured["system_prompt"] == expected_prompt
     assert result.metadata.prompt_version == expected_version
+
+
+def test_missing_variation_prompt_reports_failed_batch(monkeypatch, tmp_path):
+    prompt = Mock(side_effect=FileNotFoundError("missing variation prompt"))
+    provider = Mock()
+    monkeypatch.setattr(engine_module.music, "get_variation_prompt", prompt)
+    monkeypatch.setattr(engine_module.routing, "generate_variations", provider)
+    engine = LoopGenerationEngine(
+        EngineConfig.from_defaults(artifact_root=tmp_path / "generations")
+    )
+    events = []
+
+    with pytest.raises(FileNotFoundError, match="missing variation prompt"):
+        engine.generate_variations(request(), progress_callback=events.append)
+
+    provider.assert_not_called()
+    assert [event.status for event in events] == ["started", "failed"]
+    assert events[0].batch_id == events[1].batch_id
 
 
 def test_empty_response_returns_failure_without_artifacts_or_manifest(
@@ -570,6 +588,98 @@ def test_variation_audio_worker_count_is_capped(
     engine.generate_variations(request(count=count, render_audio=True))
 
     assert workers == [expected]
+
+
+@pytest.mark.parametrize(("failed_start", "rendered_count"), [(1, 0), (2, 2)])
+def test_worker_start_failure_preserves_saved_variations(
+    monkeypatch, tmp_path, sample_loop, failed_start, rendered_count
+):
+    engine = variation_engine(monkeypatch, tmp_path, sample_loop, 3)
+    worker_start_failed = threading.Event()
+    start_count = 0
+    real_start = threading.Thread.start
+
+    def start(thread):
+        nonlocal start_count
+        if thread.name.startswith("conductor-audio"):
+            start_count += 1
+            if start_count == failed_start:
+                worker_start_failed.set()
+                raise RuntimeError("can't start new thread")
+        return real_start(thread)
+
+    def fake_midi_to_mp3(midi_path, output_path, soundfont_name=None):
+        # Keep the first worker busy until the second tries to start.
+        assert worker_start_failed.wait(timeout=5)
+        Path(output_path).write_bytes(b"audio")
+        return output_path
+
+    monkeypatch.setattr(engine_module.os, "cpu_count", lambda: 2)
+    monkeypatch.setattr(threading.Thread, "start", start)
+    monkeypatch.setattr(
+        engine_module.playback, "resolve_soundfont", lambda name: "piano.sf2"
+    )
+    monkeypatch.setattr(engine_module.playback, "midi_to_mp3", fake_midi_to_mp3)
+    events = []
+
+    result = engine.generate_variations(
+        request(count=3, render_audio=True), progress_callback=events.append
+    )
+
+    assert start_count == failed_start
+    assert result.status == events[-1].status == "complete"
+    assert result.failures == ()
+    record = engine.store.get_variation_history(result.metadata.batch_id).record
+    assert record is not None
+    assert [item.generation.id for item in result.items] == list(
+        record.manifest.generation_ids
+    )
+    assert len(result.items) == 3
+    for index, item in enumerate(result.items):
+        assert Path(item.generation.midi_path).is_file()
+        if index < rendered_count:
+            assert item.generation.audio_path is not None
+            assert Path(item.generation.audio_path).read_bytes() == b"audio"
+            assert item.warnings == ()
+        else:
+            assert item.generation.audio_path is None
+            assert item.warnings == (
+                "Audio rendering was skipped or failed. can't start new thread",
+            )
+
+
+def test_executor_creation_failure_preserves_saved_variations(
+    monkeypatch, tmp_path, sample_loop
+):
+    engine = variation_engine(monkeypatch, tmp_path, sample_loop, 2)
+    monkeypatch.setattr(
+        engine_module,
+        "ThreadPoolExecutor",
+        Mock(side_effect=RuntimeError("can't create audio executor")),
+    )
+
+    result = engine.generate_variations(request(render_audio=True))
+
+    assert result.status == "complete"
+    assert len(result.items) == 2
+    for item in result.items:
+        assert Path(item.generation.midi_path).is_file()
+        assert item.generation.audio_path is None
+        assert item.warnings == (
+            "Audio rendering was skipped or failed. can't create audio executor",
+        )
+
+
+def test_unexpected_audio_task_error_propagates(monkeypatch, tmp_path, sample_loop):
+    engine = variation_engine(monkeypatch, tmp_path, sample_loop, 2)
+    monkeypatch.setattr(
+        engine,
+        "_render_optional_audio",
+        Mock(side_effect=RuntimeError("unexpected audio task error")),
+    )
+
+    with pytest.raises(RuntimeError, match="unexpected audio task error"):
+        engine.generate_variations(request(render_audio=True))
 
 
 def variation_engine(monkeypatch, tmp_path, loop, count):

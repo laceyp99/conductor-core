@@ -55,6 +55,13 @@ def test_list_soundfonts_returns_sorted_sf2_files(monkeypatch, tmp_path):
     assert soundfonts == ["Alpha.sf2", "zeta.sf2"]
 
 
+def test_invalid_search_directory_does_not_hide_soundfonts(monkeypatch, tmp_path):
+    monkeypatch.setattr(audio, "SOUNDFONT_DIR", str(tmp_path))
+    font = _write_file(tmp_path / "piano.sf2")
+    audio.add_soundfont_search_dir(font)
+    assert audio.list_soundfonts() == ["piano.sf2"]
+
+
 def test_soundfont_discovery_skips_directories_with_sf2_suffix(monkeypatch, tmp_path):
     monkeypatch.setattr(audio, "SOUNDFONT_DIR", str(tmp_path))
     monkeypatch.chdir(tmp_path)
@@ -459,6 +466,14 @@ def fluidsynth_paths(monkeypatch, tmp_path):
         audio, "is_playback_available", lambda soundfont_name=None: (True, None)
     )
     return midi_path, soundfont_path, output_path
+
+
+def test_midi_to_mp3_protects_source_file(fluidsynth_paths):
+    midi_path, _, _ = fluidsynth_paths
+    original = midi_path.read_bytes()
+    with pytest.raises(AudioRenderingError, match="must differ"):
+        audio.midi_to_mp3(str(midi_path), output_path=str(midi_path))
+    assert midi_path.read_bytes() == original
 
 
 def test_midi_to_mp3_reports_fluidsynth_process_failure(monkeypatch, fluidsynth_paths):

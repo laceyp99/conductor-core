@@ -170,6 +170,10 @@ under a new UTC timestamp name, such as `loop-20261120_153012_123456.mp3`, so
 apps that serve generation folders directly get a new URL for every re-render
 and browsers do not replay cached audio. Always read the current file from the
 returned `audio_path`, which can also point to an existing `loop.mp3`.
+When calling `midi_to_mp3()` directly, choose an output path distinct from
+the input MIDI file. Core raises `AudioRenderingError` if both refer to the
+same file.
+
 Core records
 `soundfont` by file name, so passing a full path keeps the directory out of
 `metadata.json`:
@@ -225,6 +229,20 @@ When loading, metadata decides which audio file a generation has. Core follows
 the name in `audio_path`; `null` means no audio, even if a stray `loop.mp3` is on
 disk. A name Core does not write, such as a hand-edited `song.mp3`, is logged
 and ignored, so the generation loads without audio.
+
+For direct calls to `finalize_generation(audio_render_succeeded=False)`, Core
+records no audio and leaves `loop.mp3` on disk because another writer may
+own it. Omitting the outcome discovers a preview on the first save only.
+Later metadata saves keep the recorded preview, even while the MP3 is missing.
+If Core cannot read the existing record after retrying, the metadata edit
+fails without replacing it. To publish a new direct
+preview, pass `audio_render_succeeded=True` after writing it successfully.
+Within one process, direct finalizations and staged audio commits for the same
+generation take turns updating metadata. Rendering runs outside this lock.
+Across processes, callers must serialize those saves. Callers also control writes
+to the shared MP3 and must prevent overlapping writes to it.
+Prefer `stage_generation_audio()` for replacement previews so each attempt
+has its own temporary file.
 
 `get_generation()` and `load_history()` report `GenerationMetadata.audio_status`
 at load time. Client calls to `model_dump()` and `model_dump_json()` include

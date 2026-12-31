@@ -1,8 +1,23 @@
 import json
+from collections import UserDict
 
 import pytest
+from pydantic import JsonValue
 
 from conductor_core import music as utils
+
+
+def test_message_export_accepts_mappings_and_preserves_file_on_encoding_error(tmp_path):
+    path = tmp_path / "messages.json"
+    utils.save_messages_to_json([UserDict(content="hello")], path)
+    assert json.loads(path.read_text()) == [{"content": "hello"}]
+
+    previous = path.read_bytes()
+    circular: list[JsonValue] = []
+    circular.append(circular)
+    with pytest.raises(ValueError, match="Circular reference"):
+        utils.save_messages_to_json([{"content": circular}], path)
+    assert path.read_bytes() == previous
 
 
 @pytest.mark.parametrize(

@@ -195,7 +195,7 @@ THINKING_OFF_MODES = ("disabled", "lowest_effort")
 THINKING_OFF_TYPES = ("between_tools",)
 
 # Batch history identifies the prompt revision independently of its filename.
-VARIATION_PROMPT_VERSION = "variation_gen_v2"
+VARIATION_PROMPT_VERSION = "variation_gen_v3"
 
 
 def _validate_model_info(model_info: dict[str, Any]) -> None:
@@ -618,9 +618,10 @@ def save_messages_to_json(
     """Save messages to a JSON file.
 
     Args:
-        messages (list[dict]): Message payloads to serialize.
+        messages: Message mappings to serialize.
         filename (str): Output filename, with or without a ``.json`` suffix.
     """
     base_filename = filename if str(filename).endswith(".json") else f"{filename}.json"
+    payload = json.dumps([dict(message) for message in messages], indent=4)
     with open(base_filename, "w", encoding="utf-8") as json_file:
-        json.dump(messages, json_file, indent=4)
+        json_file.write(payload)

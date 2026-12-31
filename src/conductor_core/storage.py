@@ -27,12 +27,20 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path, PureWindowsPath
-from threading import Lock
+from threading import Lock, RLock
 from types import TracebackType
 from typing import Annotated, Literal, Optional, TextIO, TypeVar
 from uuid import uuid4
+from weakref import WeakValueDictionary
 
-from pydantic import BaseModel, ConfigDict, Field, JsonValue, PrivateAttr
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    JsonValue,
+    PrivateAttr,
+    field_validator,
+)
 
 from conductor_core.errors import AudioCommitRecoveryError, AudioUpdateInProgressError
 from conductor_core.paths import resolve_default_artifact_root
@@ -251,6 +259,17 @@ class VariationHistoryManifest(_VariationHistoryContract):
     cost: Annotated[float, Field(strict=True, ge=0, allow_inf_nan=False)] | None = None
     generation_ids: tuple[NonblankString, ...]
     save_outcomes: dict[str, Literal["saved", "failed"]] = Field(default_factory=dict)
+
+    @field_validator("generation_ids")
+    @classmethod
+    def _validate_generation_ids(cls, ids: tuple[str, ...]) -> tuple[str, ...]:
+        if not ids:
+            raise ValueError(
+                "generation ID count must match the variations being saved"
+            )
+        if len(set(ids)) != len(ids):
+            raise ValueError("variation generation IDs must be unique")
+        return ids
 
 
 class VariationHistoryRecord(_VariationHistoryContract):
@@ -624,8 +643,6 @@ def _save_variation_history(
     ordered_ids = tuple(generation_ids)
     for generation_id in ordered_ids:
         _validate_generation_id(generation_id)
-    if len(set(ordered_ids)) != len(ordered_ids):
-        raise ValueError("variation generation IDs must be unique")
     allowed_fields = {
         "batch_id",
         "model",
@@ -645,7 +662,7 @@ def _save_variation_history(
     kept_count = manifest.requested_count
     if manifest.received_count is not None:
         kept_count = min(kept_count, manifest.received_count)
-    if not ordered_ids or len(ordered_ids) != kept_count:
+    if len(ordered_ids) != kept_count:
         raise ValueError("generation ID count must match the variations being saved")
 
     _get_variations_dir(artifact_root).mkdir(parents=True, exist_ok=True)
@@ -910,20 +927,24 @@ def _read_metadata_file(path: str) -> GenerationMetadata:
     return _retry_file_access(read)
 
 
+def _read_workspace_metadata(workspace: GenerationWorkspace) -> GenerationMetadata:
+    metadata = _read_metadata_file(workspace.metadata_path)
+    if metadata.id != workspace.id:
+        raise ValueError(
+            f"metadata generation ID {metadata.id!r} does not match directory ID {workspace.id!r}"
+        )
+    return metadata
+
+
 def _load_generation_metadata(
     artifact_root: str | Path, gen_id: str
 ) -> GenerationMetadata:
     """Load metadata and bind all artifact paths to its validated directory."""
     workspace = _build_workspace(gen_id, artifact_root)
-    metadata = _read_metadata_file(workspace.metadata_path)
+    metadata = _read_workspace_metadata(workspace)
 
     # Legacy timezone-free timestamps represent local time; normalize in memory.
     metadata.timestamp = metadata.timestamp.astimezone(UTC)
-
-    if metadata.id != gen_id:
-        raise ValueError(
-            f"metadata generation ID {metadata.id!r} does not match directory ID {gen_id!r}"
-        )
 
     midi_path = _validate_artifact_file(workspace.midi_path, required=True)
     assert midi_path is not None
@@ -1004,9 +1025,9 @@ def finalize_generation(
         effort: Requested reasoning effort (optional).
         cost: API cost (optional).
         soundfont: SoundFont filename used to render the audio file (optional).
-        audio_render_succeeded: Explicit audio render outcome. When False, any
-            partial audio artifact is removed. Otherwise audio is recorded if
-            the workspace audio file exists.
+        audio_render_succeeded: False omits audio without deleting the shared
+            file. True publishes the direct preview if present. When omitted,
+            discover audio on first save and retain recorded audio on retries.
 
     Returns:
         GenerationMetadata: The persisted metadata.
@@ -1027,6 +1048,18 @@ def finalize_generation(
         audio_render_succeeded=audio_render_succeeded,
         max_generations=MAX_GENERATIONS,
     )
+
+
+# Waiting writers keep the lock alive. Idle generations need no registry entry.
+_METADATA_LOCKS: WeakValueDictionary[str, RLock] = WeakValueDictionary()
+_METADATA_GUARD = Lock()
+
+
+def _metadata_lock(workspace: GenerationWorkspace) -> RLock:
+    """Serialize metadata read-modify-write operations for one generation."""
+    key = os.path.normcase(workspace.directory)
+    with _METADATA_GUARD:
+        return _METADATA_LOCKS.setdefault(key, RLock())
 
 
 def _finalize_generation(
@@ -1063,45 +1096,64 @@ def _finalize_generation(
             f"Missing MIDI file for generation: {workspace.midi_path}"
         ) from exc
 
-    if audio_render_succeeded is False:
-        try:
-            os.remove(workspace.audio_path)
-        except FileNotFoundError:
-            pass
-        except OSError as exc:
-            logger.warning("Failed to remove partial audio artifact: %s", exc)
+    with _metadata_lock(workspace):
+        previous = None
+        if audio_render_succeeded is None:
+            try:
+                info = os.lstat(workspace.metadata_path)
+            except FileNotFoundError:
+                pass
+            else:
+                # Replace a hard-linked destination without reading its target.
+                if info.st_nlink == 1:
+                    previous = _read_workspace_metadata(workspace)
 
-        audio_path = None
-    else:
-        audio_path = _validate_artifact_file(
-            workspace.audio_path,
+        missing_audio = False
+        if audio_render_succeeded is False:
+            # Direct writers share loop.mp3. Only staged renders own a disposable file.
+            audio_path = None
+        elif previous is not None:
+            # Persist the reference even when the file is temporarily unavailable.
+            name = _stored_audio_name(previous.audio_path)
+            audio_path = os.path.join(workspace.directory, name) if name else None
+            if audio_path:
+                missing_audio = (
+                    _validate_artifact_file(audio_path, required=False) is None
+                )
+            soundfont = previous.soundfont
+        else:
+            audio_path = _validate_artifact_file(
+                workspace.audio_path,
+                required=False,
+            )
+
+        messages_path = _validate_artifact_file(
+            workspace.messages_path,
             required=False,
         )
 
-    messages_path = _validate_artifact_file(
-        workspace.messages_path,
-        required=False,
-    )
+        metadata = GenerationMetadata(
+            id=workspace.id,
+            timestamp=datetime.now(UTC),
+            prompt=prompt,
+            key=key,
+            scale=scale,
+            model=model,
+            provider=provider,
+            temperature=temperature,
+            use_thinking=use_thinking,
+            effort=effort,
+            cost=cost,
+            midi_path=workspace.midi_path,
+            audio_path=audio_path,
+            messages_path=messages_path,
+            soundfont=_soundfont_name(soundfont) if audio_path else None,
+        )
 
-    metadata = GenerationMetadata(
-        id=workspace.id,
-        timestamp=datetime.now(UTC),
-        prompt=prompt,
-        key=key,
-        scale=scale,
-        model=model,
-        provider=provider,
-        temperature=temperature,
-        use_thinking=use_thinking,
-        effort=effort,
-        cost=cost,
-        midi_path=workspace.midi_path,
-        audio_path=audio_path,
-        messages_path=messages_path,
-        soundfont=_soundfont_name(soundfont) if audio_path else None,
-    )
-
-    _write_metadata_file(workspace.metadata_path, metadata)
+        _write_metadata_file(workspace.metadata_path, metadata)
+    if missing_audio:
+        metadata.audio_path = None
+        metadata.audio_status = "missing"
 
     logger.info("Finalized generation %s in history", workspace.id)
     _enforce_limit(
@@ -1285,6 +1337,12 @@ class GenerationAudioStage:
         _validate_artifact_file(staged_audio, required=True)
         if os.path.getsize(staged_audio) == 0:
             raise ValueError("staged audio must not be empty")
+        with _metadata_lock(self._workspace):
+            return self._commit_locked(staged_audio, soundfont)
+
+    def _commit_locked(
+        self, staged_audio: str, soundfont: str | None
+    ) -> GenerationMetadata:
         metadata = _load_generation_metadata(self._root, self._workspace.id)
         audio_path = _new_audio_path(self._workspace.directory)
         updated = metadata.model_copy(

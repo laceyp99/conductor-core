@@ -4,8 +4,9 @@ import shutil
 import subprocess
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta, timezone
+from functools import partial
 from pathlib import Path
-from threading import Barrier, current_thread
+from threading import Barrier, Event, current_thread
 
 import pytest
 from history_generations import finalize_generation
@@ -297,7 +298,7 @@ def test_mixed_history_returns_utc_and_retains_by_instant_without_rewriting(
         assert metadata_paths[gen_id].read_bytes() == original_bytes[gen_id]
 
 
-def test_finalize_generation_discards_audio_after_reported_render_failure(
+def test_failed_render_omits_audio_without_unlinking_shared_file(
     isolated_history_dir, monkeypatch
 ):
     monkeypatch.setattr(history, "_generate_id", lambda: "fixed_id")
@@ -317,7 +318,7 @@ def test_finalize_generation_discards_audio_after_reported_render_failure(
     assert history.get_generation(workspace.id) == metadata
     assert history.load_history() == [metadata]
     assert metadata.soundfont is None
-    assert not Path(workspace.audio_path).exists()
+    assert Path(workspace.audio_path).read_bytes() == b"partial"
 
 
 def test_finalize_generation_requires_direct_written_midi(
@@ -379,10 +380,15 @@ def test_finalize_generation_merges_and_deduplicates_protection(tmp_path):
     assert not prior_directories["older"].exists()
 
 
-def test_failed_metadata_replacement_preserves_saved_generation(tmp_path, monkeypatch):
+@pytest.mark.parametrize("with_audio", [False, True])
+def test_failed_metadata_replacement_preserves_saved_generation(
+    tmp_path, monkeypatch, with_audio
+):
     store = history.FilesystemArtifactStore(tmp_path)
     workspace = store.create_generation_workspace()
     Path(workspace.midi_path).write_bytes(b"original midi")
+    if with_audio:
+        Path(workspace.audio_path).write_bytes(b"original audio")
     saved = store.finalize_generation(workspace, **_generation_fields())
     directory = Path(workspace.directory)
     original = {path.name: path.read_bytes() for path in directory.iterdir()}
@@ -395,11 +401,155 @@ def test_failed_metadata_replacement_preserves_saved_generation(tmp_path, monkey
 
     monkeypatch.setattr(os, "replace", deny_metadata_replace)
     with pytest.raises(PermissionError, match="metadata locked"):
-        store.finalize_generation(workspace, **_generation_fields(prompt="changed"))
+        store.finalize_generation(
+            workspace,
+            audio_render_succeeded=False if with_audio else None,
+            **_generation_fields(prompt="changed"),
+        )
 
     assert store.cleanup_generation_workspace(workspace) is False
     assert store.get_generation(workspace.id) == saved
     assert {path.name: path.read_bytes() for path in directory.iterdir()} == original
+
+
+def test_failed_render_does_not_delete_preview_published_by_retry(
+    tmp_path, monkeypatch
+):
+    store = history.FilesystemArtifactStore(tmp_path)
+    workspace = store.create_generation_workspace()
+    Path(workspace.midi_path).write_bytes(b"midi")
+    audio = Path(workspace.audio_path)
+    audio.write_bytes(b"partial")
+    write_metadata = history._write_metadata_file
+
+    def publish_then_retry(path, metadata):
+        write_metadata(path, metadata)
+        if metadata.audio_path is None:
+            audio.write_bytes(b"retry")
+            store.finalize_generation(
+                workspace, audio_render_succeeded=True, **_generation_fields()
+            )
+
+    monkeypatch.setattr(history, "_write_metadata_file", publish_then_retry)
+    store.finalize_generation(
+        workspace, audio_render_succeeded=False, **_generation_fields()
+    )
+    saved = store.get_generation(workspace.id)
+    assert saved is not None
+    assert saved.audio_status == "present"
+    assert audio.read_bytes() == b"retry"
+
+
+def _overlap_saves(monkeypatch, first, second):
+    """Pause the first save after reading metadata until the second tries to write."""
+    read = history._read_workspace_metadata
+    metadata_lock = history._metadata_lock
+    paused, resume = Event(), Event()
+
+    def pause_after_read(workspace):
+        metadata = read(workspace)
+        paused.set()
+        assert resume.wait(timeout=5)
+        return metadata
+
+    def check_contention(workspace):
+        lock = metadata_lock(workspace)
+        if lock.acquire(blocking=False):
+            lock.release()
+            pytest.fail("Second save could bypass the pending metadata update")
+        resume.set()
+        return lock
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        monkeypatch.setattr(history, "_read_workspace_metadata", pause_after_read)
+        pending = pool.submit(first)
+        try:
+            assert paused.wait(timeout=5)
+            monkeypatch.setattr(history, "_read_workspace_metadata", read)
+            monkeypatch.setattr(history, "_metadata_lock", check_contention)
+            saved = second()
+            assert resume.is_set(), "Second save skipped the metadata lock"
+        finally:
+            resume.set()
+        pending.result()
+        return saved
+
+
+def _saved_workspace(tmp_path, *, with_audio):
+    store = history.FilesystemArtifactStore(tmp_path)
+    workspace = store.create_generation_workspace()
+    Path(workspace.midi_path).write_bytes(b"midi")
+    if with_audio:
+        Path(workspace.audio_path).write_bytes(b"old")
+    store.finalize_generation(workspace, **_generation_fields())
+    return store, workspace
+
+
+@pytest.mark.parametrize("success", [True, False])
+def test_metadata_edit_serializes_with_direct_render(tmp_path, monkeypatch, success):
+    store, workspace = _saved_workspace(tmp_path, with_audio=not success)
+    edit = partial(store.finalize_generation, workspace, **_generation_fields())
+
+    def publish():
+        Path(workspace.audio_path).write_bytes(b"complete" if success else b"partial")
+        return history.finalize_generation(
+            workspace, audio_render_succeeded=success, **_generation_fields()
+        )
+
+    saved = _overlap_saves(monkeypatch, edit, publish)
+    assert store.get_generation(workspace.id) == saved
+    assert saved.audio_status == ("present" if success else "not_rendered")
+
+
+@pytest.mark.parametrize(
+    "edit_first", [True, False], ids=["edit-first", "commit-first"]
+)
+def test_metadata_edit_and_staged_commit_preserve_both_updates(
+    tmp_path, monkeypatch, edit_first
+):
+    store, workspace = _saved_workspace(tmp_path, with_audio=True)
+    edit = partial(
+        store.finalize_generation, workspace, **_generation_fields(prompt="edited")
+    )
+    with store.stage_generation_audio(workspace.id) as stage:
+        Path(stage.path).write_bytes(b"new")
+        commit = partial(stage.commit, soundfont="new.sf2")
+        first, second = (edit, commit) if edit_first else (commit, edit)
+        _overlap_saves(monkeypatch, first, second)
+
+    saved = store.get_generation(workspace.id)
+    assert saved is not None
+    assert saved.prompt == "edited"
+    assert saved.audio_status == "present"
+    assert saved.soundfont == "new.sf2"
+    assert saved.audio_path is not None
+    assert Path(saved.audio_path).read_bytes() == b"new"
+
+
+def test_metadata_retry_cannot_publish_a_failed_render(tmp_path):
+    store = history.FilesystemArtifactStore(tmp_path)
+    workspace = store.create_generation_workspace()
+    Path(workspace.midi_path).write_bytes(b"midi")
+    store.finalize_generation(workspace, **_generation_fields())
+    audio = Path(workspace.audio_path)
+    audio.write_bytes(b"partial")
+    store.finalize_generation(
+        workspace, audio_render_succeeded=False, **_generation_fields()
+    )
+    updated = store.finalize_generation(workspace, **_generation_fields(prompt="new"))
+    assert updated.audio_path is None
+    assert store.get_generation(workspace.id) == updated
+
+    audio.write_bytes(b"complete")
+    store.finalize_generation(
+        workspace,
+        audio_render_succeeded=True,
+        soundfont="piano.sf2",
+        **_generation_fields(),
+    )
+    saved = store.finalize_generation(workspace, **_generation_fields(prompt="edited"))
+    assert saved.audio_path == workspace.audio_path
+    assert saved.soundfont == "piano.sf2"
 
 
 def _lock_metadata(monkeypatch, function, *, failures, error=PermissionError):
@@ -420,6 +570,44 @@ def _lock_metadata(monkeypatch, function, *, failures, error=PermissionError):
     monkeypatch.setattr(history.time, "sleep", waits.append)
     monkeypatch.setattr(module, name, locked, raising=False)
     return calls, waits
+
+
+def test_metadata_edit_aborts_when_existing_record_stays_locked(tmp_path, monkeypatch):
+    store = history.FilesystemArtifactStore(tmp_path)
+    workspace = store.create_generation_workspace()
+    Path(workspace.midi_path).write_bytes(b"midi")
+    Path(workspace.audio_path).write_bytes(b"preview")
+    store.finalize_generation(workspace, **_generation_fields())
+    original = Path(workspace.metadata_path).read_bytes()
+    _lock_metadata(monkeypatch, "open", failures=99)
+
+    with pytest.raises(PermissionError, match="metadata locked"):
+        store.finalize_generation(workspace, **_generation_fields(prompt="edit"))
+    assert Path(workspace.metadata_path).read_bytes() == original
+
+
+def test_metadata_edit_preserves_temporarily_missing_staged_preview(tmp_path):
+    store = history.FilesystemArtifactStore(tmp_path)
+    workspace = store.create_generation_workspace()
+    Path(workspace.midi_path).write_bytes(b"midi")
+    store.finalize_generation(workspace, **_generation_fields())
+    with store.stage_generation_audio(workspace.id) as stage:
+        Path(stage.path).write_bytes(b"preview")
+        saved = stage.commit(soundfont="piano.sf2")
+    assert saved.audio_path is not None
+    preview = Path(saved.audio_path)
+    moved = preview.rename(tmp_path / "offline.mp3")
+    edited = store.finalize_generation(workspace, **_generation_fields(prompt="edited"))
+    assert edited.audio_status == "missing"
+    assert edited.audio_path is None
+    assert store.get_generation(workspace.id) == edited
+
+    moved.rename(preview)
+    restored = store.get_generation(workspace.id)
+    assert restored is not None
+    assert restored.prompt == "edited"
+    assert restored.audio_path == str(preview)
+    assert restored.soundfont == "piano.sf2"
 
 
 def test_metadata_read_recovers_from_brief_lock(tmp_path, monkeypatch, caplog):

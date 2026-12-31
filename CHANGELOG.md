@@ -8,6 +8,29 @@ while its public API is still in initial development.
 
 ## [Unreleased]
 
+## [0.30.1] - 2026-12-30
+
+### Fixed
+
+- Preserve existing audio when replacing generation metadata fails. Reject empty
+  or duplicate generation IDs in batch history and report malformed copied
+  history entries without stopping the scan.
+- Failed direct renders now leave the shared MP3 on disk without publishing it.
+  When retrying a direct save, pass `audio_render_succeeded=True` to publish
+  a replacement preview. Metadata edits preserve temporarily missing previews
+  and stop if the existing record cannot be read. Direct saves and staged audio
+  commits for the same generation now run one at a time within a process.
+- Protect input MIDI files from MP3 output collisions, skip invalid SoundFont
+  directories, and drop edited notes with invalid durations instead of leaving
+  notes playing. Message exports now accept mappings and preserve existing files
+  if JSON serialization fails.
+- Return saved variations with warnings if audio workers cannot start, and
+  report failed progress when loading the variation prompt fails. The updated
+  prompt handles diminished degrees and bass-first chords consistently.
+- Negative Google token counts no longer reduce costs.
+- Reject duplicate effort levels before starting paid examples. The variation
+  command now exits with status 1 after printing a fully failed batch.
+
 ## [0.30.0] - 2026-12-29
 
 ### Fixed

@@ -121,6 +121,13 @@ def loop_to_midi(midi: MidiFile, loop: objects.Loop) -> list[str]:
             velocity = 127
 
         duration = note.time.duration
+        if not isinstance(duration, int) or isinstance(duration, bool) or duration <= 0:
+            collector.drop(
+                f"Dropped MIDI note {note_num} with invalid duration {duration!r}.",
+                bar_number,
+                start_beat,
+            )
+            continue
 
         # Convert the note's time information to absolute ticks.
         note_start_tick = bar_offset + (start_beat - 1) * ticks_per_sixteenth

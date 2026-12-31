@@ -147,7 +147,7 @@ generation workspaces contain `loop.mid`, `metadata.json`, and an optional
 
 Prompt precedence is the request's `prompt_override`, then the shared
 `EngineConfig.prompt_override`, then the packaged `variation_gen.txt` prompt.
-Batch history records the packaged prompt's revision as `variation_gen_v2`.
+Batch history records the packaged prompt's revision as `variation_gen_v3`.
 Either override replaces the complete variation system prompt and records
 `prompt_version="override"`.
 
@@ -166,7 +166,9 @@ exceptions your callback raises.
 Each item's `complete` event marks its saved MIDI. With `render_audio=True`,
 Core finishes saving the batch before rendering previews
 on up to `min(count, CPU count, 4)` worker threads. A failed render adds a
-warning to that item. The batch completes after all renders finish.
+warning to that item. If audio workers cannot start, Core returns the saved
+MIDI and warns on each skipped preview. The batch completes after all
+started renders finish.
 To show MIDI first, leave audio off and call
 `engine.render_audio(item.generation.id)` for each preview you want.
 Finalization and retention never run concurrently. Each FluidSynth process

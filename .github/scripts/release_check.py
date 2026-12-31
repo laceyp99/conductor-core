@@ -134,11 +134,43 @@ def greater_than(left: str, right: str) -> bool:
 def section_body(text: str, version: str) -> str | None:
     """Return the selected release's notes, rejecting an invalid heading date."""
     lines = text.splitlines()
-    found = [
-        (index, match)
-        for index, line in enumerate(lines)
-        if (match := HEADING.fullmatch(line))
-    ]
+    found = []
+    fence = None
+    in_comment = False
+
+    def strip_comment(match: re.Match[str]) -> str:
+        nonlocal in_comment
+        if not match["comment"]:
+            return match[0]
+        in_comment = not match["closed"]
+        return ""
+
+    for index, original in enumerate(lines):
+        line = original
+        if fence is not None:
+            if fence.fullmatch(line):
+                fence = None
+            continue
+        if in_comment:
+            _, end, line = line.partition("-->")
+            in_comment = not end
+        elif line.expandtabs(4).startswith("    "):
+            continue
+        elif opening := re.fullmatch(r" {0,3}(?:(`{3,})[^`]*|(~{3,}).*)", line):
+            marker = opening[1] or opening[2]
+            # A closing fence can be longer, but must use the same marker.
+            fence = re.compile(r" {0,3}" + marker + marker[0] + r"*[ \t]*")
+            continue
+
+        # Escapes and inline code take precedence over comment openers.
+        lines[index] = re.sub(
+            r"\\[\\`]|(?P<ticks>`+)(?!`).*?(?<!`)(?P=ticks)(?!`)"
+            r"|(?P<comment><!--.*?(?:(?P<closed>-->)|$))",
+            strip_comment,
+            line,
+        )
+        if match := HEADING.fullmatch(lines[index]):
+            found.append((index, match))
     for position, (start, match) in enumerate(found):
         if match.group("version") != version:
             continue
@@ -150,13 +182,13 @@ def section_body(text: str, version: str) -> str | None:
         except ValueError:
             fail(f"{CHANGELOG_PATH} [{version}] heading needs a valid YYYY-MM-DD date.")
         end = found[position + 1][0] if position + 1 < len(found) else len(lines)
-        return "\n".join(lines[start + 1 : end])
+        # Leading spaces can make the first line a Markdown code example.
+        return "\n".join(lines[start + 1 : end]).strip("\n")
     return None
 
 
 def entry_lines(body: str) -> list[str]:
-    """Return non-empty lines after removing hidden HTML comment blocks."""
-    body = re.sub(r"<!--.*?(?:-->|$)", "", body, flags=re.DOTALL)
+    """Return non-empty lines from the visible section body."""
     return [line.strip() for line in body.splitlines() if line.strip()]
 
 

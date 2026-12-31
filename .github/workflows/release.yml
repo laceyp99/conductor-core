@@ -42,7 +42,7 @@ jobs:
           body = section_body(open("CHANGELOG.md", encoding="utf-8").read(), sys.argv[1])
           if not (body or "").strip():
               sys.exit(f"CHANGELOG.md has no [{sys.argv[1]}] section")
-          print(body.strip())
+          print(body)
           PY
           gh release create "${tag}" --target "${GITHUB_SHA}" \
             --title "Conductor Core ${tag}" --notes-file release-notes.md

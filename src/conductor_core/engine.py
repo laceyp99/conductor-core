@@ -220,19 +220,18 @@ class LoopGenerationEngine:
             status="started",
         )
 
-        system_prompt = (
-            request.prompt_override
-            or self.config.prompt_override
-            or music.get_variation_prompt()
-        )
-        prompt_version = (
-            "override"
-            if request.prompt_override or self.config.prompt_override
-            else music.VARIATION_PROMPT_VERSION
-        )
-        prompt = _user_prompt(request)
-
         try:
+            system_prompt = (
+                request.prompt_override
+                or self.config.prompt_override
+                or music.get_variation_prompt()
+            )
+            prompt_version = (
+                "override"
+                if request.prompt_override or self.config.prompt_override
+                else music.VARIATION_PROMPT_VERSION
+            )
+            prompt = _user_prompt(request)
             max_generations = self.store.max_generations
             if max_generations is not None and request.count > max_generations:
                 raise ValueError(
@@ -486,19 +485,52 @@ class LoopGenerationEngine:
     def _render_variations(
         self, items: list[VariationResult], soundfont_path: str | os.PathLike | None
     ) -> list[VariationResult]:
-        def render(item: VariationResult) -> VariationResult:
-            generation, warnings = self._render_optional_audio(
-                item.generation, soundfont_path
-            )
-            return item.model_copy(
-                update={"generation": generation, "warnings": item.warnings + warnings}
+        # Executor submission can queue a task and then fail to start a
+        # worker, leaving no future for the caller. Record its outcome in the
+        # task itself in case a surviving worker runs it.
+        outcomes: dict[int, VariationResult | BaseException] = {}
+
+        def render(index: int, item: VariationResult) -> None:
+            try:
+                generation, warnings = self._render_optional_audio(
+                    item.generation, soundfont_path
+                )
+                outcomes[index] = item.model_copy(
+                    update={
+                        "generation": generation,
+                        "warnings": item.warnings + warnings,
+                    }
+                )
+            except BaseException as exc:
+                outcomes[index] = exc
+                raise
+
+        scheduler_warnings: tuple[str, ...] = ()
+        try:
+            with ThreadPoolExecutor(
+                max_workers=min(
+                    len(items), os.cpu_count() or 1, _MAX_AUDIO_RENDER_WORKERS
+                ),
+                thread_name_prefix="conductor-audio",
+            ) as pool:
+                for index, item in enumerate(items):
+                    pool.submit(render, index, item)
+        except (RuntimeError, OSError) as exc:
+            scheduler_warnings = (
+                f"Audio rendering was skipped or failed. {exc}".rstrip(),
             )
 
-        with ThreadPoolExecutor(
-            max_workers=min(len(items), os.cpu_count() or 1, _MAX_AUDIO_RENDER_WORKERS),
-            thread_name_prefix="conductor-audio",
-        ) as pool:
-            return list(pool.map(render, items))
+        results = []
+        for index, item in enumerate(items):
+            outcome = outcomes.get(index)
+            if isinstance(outcome, BaseException):
+                raise outcome
+            if outcome is None:
+                outcome = item.model_copy(
+                    update={"warnings": item.warnings + scheduler_warnings}
+                )
+            results.append(outcome)
+        return results
 
     def _render_optional_audio(
         self, generation: GenerationMetadata, soundfont_path: str | os.PathLike | None

@@ -5,6 +5,7 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from conductor_core.models import Loop
+from conductor_core.music import VARIATION_PROMPT_VERSION
 from conductor_core.provider_types import ProviderMessage
 from conductor_core.storage import GenerationMetadata
 
@@ -45,7 +46,7 @@ class VariationBatchMetadata(_VariationContract):
     batch_id: NonblankString
     model: NonblankString
     provider: NonblankString
-    prompt_version: NonblankString = "variation_gen_v1"
+    prompt_version: NonblankString = VARIATION_PROMPT_VERSION
     requested_count: VariationCount = 4
     received_count: NonnegativeInt
     messages: list[ProviderMessage] = Field(default_factory=list)

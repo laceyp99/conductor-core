@@ -235,7 +235,7 @@ def list_soundfonts() -> list[str]:
     """
     names = set()
     for soundfont_dir in _soundfont_search_dirs():
-        if not os.path.exists(soundfont_dir):
+        if not os.path.isdir(soundfont_dir):
             continue
         names.update(
             file
@@ -399,6 +399,8 @@ def midi_to_mp3(
             base_name = os.path.splitext(midi_path)[0]
             output_path = f"{base_name}.mp3"
 
+        if os.path.exists(output_path) and os.path.samefile(midi_path, output_path):
+            raise AudioRenderingError("MP3 output must differ from the input MIDI file")
         output_directory = os.path.dirname(os.path.abspath(output_path))
 
         # Find the soundfont
