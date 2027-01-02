@@ -8,10 +8,10 @@ from enum import StrEnum
 from typing import TYPE_CHECKING
 
 from conductor_core._warnings import WarningCollector
-from conductor_core.pitch import midi_number_to_name_and_octave, pitch_to_midi_number
+from conductor_core.pitch import pitch_to_midi_number
 
 if TYPE_CHECKING:
-    from conductor_core.models import Chord, Note
+    from conductor_core.models import Chord
 
 
 class ChordQuality(StrEnum):
@@ -113,16 +113,19 @@ def _delays(chord: Chord, count: int, correct: Callable[[str, str], None]) -> li
     return [group * spacing for group in groups]
 
 
-def _expand_chord(
+@dataclass(frozen=True)
+class _ChordAttack:
+    """One sounding chord note, as plain numbers."""
+
+    midi_number: int
+    delay: int
+    velocity: int
+
+
+def _chord_attacks(
     chord: Chord, bar: int | None, collector: WarningCollector
-) -> list[tuple[int, Note]]:
-    from conductor_core.models import (
-        SIXTEENTHS_PER_BAR,
-        DurationSixteenth,
-        Note,
-        SixteenthNote,
-        TimeInformation,
-    )
+) -> list[_ChordAttack]:
+    """Return a chord's attacks in ascending pitch order, with delays in sixteenths."""
 
     def correct(category: str, message: str) -> None:
         location = f"Bar {bar}, " if bar is not None else ""
@@ -134,18 +137,7 @@ def _expand_chord(
 
     pitches = _pitches(chord, correct)
     delays = _delays(chord, len(pitches), correct)
-    result = []
-    for index, (pitch, delay) in enumerate(zip(pitches, delays, strict=True)):
-        carry, beat = divmod(chord.time.start_beat - 1 + delay, SIXTEENTHS_PER_BAR)
-        name, octave = midi_number_to_name_and_octave(pitch)
-        note = Note(
-            pitch=name,
-            octave=octave,
-            velocity=_velocity_at(chord, index, len(pitches)),
-            time=TimeInformation(
-                start_beat=SixteenthNote(beat + 1),
-                duration=DurationSixteenth(chord.time.duration - delay),
-            ),
-        )
-        result.append(((1 if bar is None else bar) + carry, note))
-    return result
+    return [
+        _ChordAttack(pitch, delay, _velocity_at(chord, index, len(pitches)))
+        for index, (pitch, delay) in enumerate(zip(pitches, delays, strict=True))
+    ]

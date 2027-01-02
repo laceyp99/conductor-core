@@ -14,8 +14,12 @@ from pydantic import (
 )
 
 from conductor_core._warnings import WarningCollector
-from conductor_core.chords import ChordQuality, _expand_chord
-from conductor_core.pitch import note_name_to_pitch_class, pitch_to_midi_number
+from conductor_core.chords import ChordQuality, _chord_attacks
+from conductor_core.pitch import (
+    midi_number_to_name_and_octave,
+    note_name_to_pitch_class,
+    pitch_to_midi_number,
+)
 
 SIXTEENTHS_PER_BAR = 16
 BARS_PER_LOOP = 4
@@ -146,9 +150,31 @@ class Chord(BaseModel):
     def expand(self) -> list[Note]:
         """Return attacks in time order. Use Loop.expanded_notes for cross-bar rolls."""
         collector = WarningCollector()
-        attacks = _expand_chord(self, None, collector)
+        attacks = self._expand(None, collector)
         collector.emit()
         return _within_bar(attacks, 1)
+
+    def _expand(
+        self, bar: int | None, collector: WarningCollector
+    ) -> list[tuple[int, Note]]:
+        """Build notes from the chord's attacks, carrying late ones into the next bar."""
+        notes = []
+        for attack in _chord_attacks(self, bar, collector):
+            carry, beat = divmod(
+                self.time.start_beat - 1 + attack.delay, SIXTEENTHS_PER_BAR
+            )
+            name, octave = midi_number_to_name_and_octave(attack.midi_number)
+            note = Note(
+                pitch=name,
+                octave=octave,
+                velocity=attack.velocity,
+                time=TimeInformation(
+                    start_beat=SixteenthNote(beat + 1),
+                    duration=DurationSixteenth(self.time.duration - attack.delay),
+                ),
+            )
+            notes.append(((1 if bar is None else bar) + carry, note))
+        return notes
 
 
 def _within_bar(attacks: list[tuple[int, Note]], number: int) -> list[Note]:
@@ -194,7 +220,7 @@ class Bar(BaseModel):
                     f"Dropped chord with invalid {field}: {error['msg']}", bar, step
                 )
                 continue
-            attacks.extend(_expand_chord(checked, bar, collector))
+            attacks.extend(checked._expand(bar, collector))
         return attacks
 
 
