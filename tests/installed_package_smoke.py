@@ -3,6 +3,7 @@
 from importlib import resources
 
 import conductor_core
+from conductor_core import music
 from conductor_core.music import (
     VARIATION_PROMPT_VERSION,
     get_loop_prompt,
@@ -32,6 +33,26 @@ expected_public_api = {
 for name in expected_public_api:
     assert name in conductor_core.__all__, name
     assert getattr(conductor_core, name) is not None, name
+
+# Consumers import these from music, although other modules define them.
+music_reexports = {
+    "ENHARMONIC_NOTE_NAMES",
+    "NOTE_NAMES",
+    "THINKING_OFF_MODES",
+    "THINKING_OFF_TYPES",
+    "ModelConfig",
+    "ModelCost",
+    "ModelInfo",
+    "RateLimits",
+    "base_midi_numbers",
+    "get_model_info",
+    "midi_number_to_name_and_octave",
+    "note_name_to_pitch_class",
+    "pitch_class_to_note",
+    "pitch_to_midi_number",
+}
+for name in music_reexports:
+    assert hasattr(music, name), name
 
 py_typed = resources.files("conductor_core").joinpath("py.typed")
 assert py_typed.is_file()

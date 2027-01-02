@@ -8,6 +8,13 @@ while its public API is still in initial development.
 
 ## [Unreleased]
 
+## [0.30.3] - 2027-01-01
+
+### Changed
+
+- Move pitch helpers and model metadata out of `conductor_core.music` into
+  their own modules. Existing imports from `conductor_core.music` keep working.
+
 ## [0.30.2] - 2026-12-31
 
 ### Changed

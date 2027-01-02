@@ -5,6 +5,7 @@ Use these notes to keep edits aligned with Conductor Core and its current suite 
 ## File Map
 
 - `src/conductor_core/resources/model_list.json`: canonical cloud-model registry, pricing, limits, and capability source.
+- `src/conductor_core/model_registry.py`: registry field types, validation, and loading; change it only when metadata needs a new field or rule.
 - `src/conductor_core/providers/openai.py`: OpenAI request construction, parsing, and cost calculation.
 - `src/conductor_core/providers/anthropic.py`: Anthropic request construction, parsing, and reasoning behavior.
 - `src/conductor_core/providers/google.py`: Google request construction, parsing, and reasoning behavior.
@@ -32,7 +33,7 @@ Anthropic models that always apply adaptive thinking should set
 model turns thinking off with its own `thinking` type rather than
 `{"type": "disabled"}`, set `thinking_off` to `"disabled"` and
 `thinking_off_type` to that type (for example, `"between_tools"`). The type
-must be listed in `THINKING_OFF_TYPES` in `src/conductor_core/music.py`;
+must be listed in `THINKING_OFF_TYPES` in `src/conductor_core/model_registry.py`;
 metadata validation rejects any other value.
 Record reasoning and temperature behavior from the provider's documentation.
 Offline tests check these fields against the request each adapter builds
