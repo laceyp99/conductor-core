@@ -42,6 +42,8 @@ succeeds.
 
 - `src/conductor_core/engine.py`: end-to-end synchronous generation.
 - `src/conductor_core/config.py`: public configuration and result contracts.
+- `src/conductor_core/paths.py`: default data and artifact directories.
+- `src/conductor_core/provider_types.py`: `ProviderId` and provider message types.
 - `src/conductor_core/routing.py`: provider selection and normalized results.
 - `src/conductor_core/resources/model_list.json`: canonical provider metadata.
 - `src/conductor_core/model_registry.py`: types, validation, and loading for
