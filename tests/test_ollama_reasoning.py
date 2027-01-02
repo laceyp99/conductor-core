@@ -249,8 +249,6 @@ def test_ollama_generation_passes_supported_think_values(
 
 @pytest.mark.parametrize("generator", ["generate_midi", "generate_variations"])
 def test_ollama_routing_rejects_invalid_effort(monkeypatch, generator):
-    model_info = {"models": {"OpenAI": {}, "Google": {}, "Anthropic": {}}}
-    monkeypatch.setattr(routing, "get_model_info", lambda: model_info)
     monkeypatch.setattr(
         ollama,
         "get_model_status",
@@ -291,7 +289,6 @@ def test_ollama_status_return_keys(monkeypatch):
     client = SimpleNamespace(
         close=Mock(),
         list=lambda: SimpleNamespace(models=[]),
-        show=lambda name: SimpleNamespace(capabilities=[]),
     )
     monkeypatch.setattr(ollama, "initialize_ollama_client", lambda **kwargs: client)
 
@@ -477,8 +474,6 @@ def test_model_status_rejects_other_tags_and_namespaces(
 def test_ollama_routing_accepts_untagged_installed_model(
     monkeypatch, generator, sample_loop
 ):
-    model_info = {"models": {"OpenAI": {}, "Google": {}, "Anthropic": {}}}
-    monkeypatch.setattr(routing, "get_model_info", lambda: model_info)
     content = (
         sample_loop.model_dump_json()
         if generator == "generate_midi"

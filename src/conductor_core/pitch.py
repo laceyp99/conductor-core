@@ -22,7 +22,6 @@ ENHARMONIC_NOTE_NAMES = [
     ["A#", "Bb", "Cbb"],  # 10
     ["B", "Cb", "A##"],  # 11
 ]
-# A dictionary that maps note names to their corresponding MIDI numbers
 base_midi_numbers = {
     "C": 0,
     "Dbb": 0,

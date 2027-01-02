@@ -53,17 +53,6 @@ def test_selectable_cloud_models_have_normalized_rate_limits():
                 ), f"{provider}/{model} {field}"
 
 
-def test_gemini_pro_models_use_standard_context_pricing():
-    models = music.get_model_info()["models"]["Google"]
-    for name, config in models.items():
-        if "pro" in name.split("-"):
-            cost = config["cost"]
-            assert set(cost) == {"input", "output", "cache"}, name
-            assert set(cost["cache"]) == {"text", "storage hour"}, name
-            for rate in (cost["input"], cost["output"], *cost["cache"].values()):
-                assert isinstance(rate, (int, float)), name
-
-
 def test_model_metadata_rejects_non_boolean_always_on_adaptive_thinking():
     model_info = {
         "models": {

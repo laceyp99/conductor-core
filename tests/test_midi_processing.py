@@ -2,7 +2,6 @@ import pytest
 from mido import Message, MetaMessage, MidiFile, MidiTrack
 
 from conductor_core.midi import loop_to_midi, midi_to_loop
-from conductor_core.models import Loop
 
 
 def _write_midi(path, *tracks, ticks_per_beat=480, midi_type=1):
@@ -216,14 +215,7 @@ def test_loop_to_midi_clamps_out_of_range_velocity(loop_factory, note_factory):
     note = note_factory(pitch="C", start_beat=1, duration=4).model_copy(
         update={"velocity": 200}
     )
-    loop = loop_factory(
-        bars=[
-            [note],
-            [],
-            [],
-            [],
-        ]
-    )
+    loop = loop_factory(bars=[[note], [], [], []])
     midi = MidiFile(ticks_per_beat=480)
 
     warnings = loop_to_midi(midi, loop)
@@ -269,12 +261,7 @@ def test_loop_to_midi_drops_out_of_range_pitch_pairs(
         update={"octave": octave}
     )
     loop = loop_factory(
-        bars=[
-            [note_factory(pitch="G", octave=9, start_beat=1, duration=4)],
-            [],
-            [],
-            [],
-        ]
+        bars=[[note_factory(pitch="G", octave=9, duration=4)], [], [], []]
     )
     unvalidated_bar = loop.Bar_1.model_copy(
         update={"notes": [invalid_note, loop.Bar_1.notes[0]]}
@@ -325,14 +312,7 @@ def test_loop_to_midi_drops_non_integer_note_number(loop_factory, note_factory):
 def test_loop_to_midi_allows_notes_to_cross_early_bar_boundaries(
     loop_factory, note_factory
 ):
-    loop = loop_factory(
-        bars=[
-            [note_factory(pitch="C", start_beat=16, duration=4)],
-            [],
-            [],
-            [],
-        ]
-    )
+    loop = loop_factory(bars=[[note_factory(start_beat=16, duration=4)], [], [], []])
     midi = MidiFile(ticks_per_beat=480)
 
     loop_to_midi(midi, loop)
@@ -380,23 +360,7 @@ def test_midi_to_loop_round_trips_integer_timing(sample_loop, midi_builder, midi
 
     loop = midi_to_loop(str(midi_path))
 
-    assert isinstance(loop, Loop)
-    assert [
-        bar.notes[0].pitch for bar in [loop.Bar_1, loop.Bar_2, loop.Bar_3, loop.Bar_4]
-    ] == [
-        "C",
-        "E",
-        "G",
-        "B",
-    ]
-    assert all(
-        bar.notes[0].time.start_beat == 1
-        for bar in [loop.Bar_1, loop.Bar_2, loop.Bar_3, loop.Bar_4]
-    )
-    assert all(
-        bar.notes[0].time.duration == 16
-        for bar in [loop.Bar_1, loop.Bar_2, loop.Bar_3, loop.Bar_4]
-    )
+    assert loop == sample_loop
 
 
 def test_midi_to_loop_rejects_independent_format_2_patterns(tmp_path):

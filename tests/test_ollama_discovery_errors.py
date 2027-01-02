@@ -135,15 +135,7 @@ def test_routes_stop_after_discovery_failure(
 
 def test_broad_listing_failure_is_typed(monkeypatch):
     failure = httpx.ReadTimeout("slow listing")
-
-    def fail():
-        raise failure
-
-    monkeypatch.setattr(
-        ollama,
-        "initialize_ollama_client",
-        lambda **kwargs: SimpleNamespace(close=Mock(), list=fail),
-    )
+    _fail_discovery(monkeypatch, "list", failure)
     with pytest.raises(ProviderTimeoutError) as raised:
         ollama.get_ollama_status()
     assert raised.value.__cause__ is failure

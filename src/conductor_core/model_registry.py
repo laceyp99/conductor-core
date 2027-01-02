@@ -188,7 +188,6 @@ def _validate_model_info(model_info: dict[str, Any]) -> None:
 
 def get_model_info() -> ModelInfo:
     """Load, validate, and cache packaged model metadata."""
-    # A module-level cache keeps packaged metadata loading to one read per process.
     global _model_info_cache  # noqa: PLW0603
 
     if _model_info_cache is None:

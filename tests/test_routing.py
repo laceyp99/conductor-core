@@ -297,11 +297,6 @@ def test_generate_midi_routes_shared_cloud_model_to_selected_provider(
 
 def test_generate_midi_rejects_unknown_models_when_ollama_is_unavailable(monkeypatch):
     monkeypatch.setattr(
-        runs,
-        "get_model_info",
-        lambda: {"models": {"OpenAI": {}, "Google": {}, "Anthropic": {}}},
-    )
-    monkeypatch.setattr(
         ollama_api,
         "get_model_status",
         lambda model_name, **kwargs: (_ for _ in ()).throw(
@@ -319,11 +314,6 @@ def test_generate_midi_rejects_unknown_models_when_ollama_is_unavailable(monkeyp
 
 
 def test_generate_midi_rejects_unknown_models_when_ollama_is_available(monkeypatch):
-    monkeypatch.setattr(
-        runs,
-        "get_model_info",
-        lambda: {"models": {"OpenAI": {}, "Google": {}, "Anthropic": {}}},
-    )
     monkeypatch.setattr(
         ollama_api,
         "get_model_status",

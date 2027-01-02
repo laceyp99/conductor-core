@@ -8,7 +8,7 @@ while its public API is still in initial development.
 
 ## [Unreleased]
 
-## [0.30.3] - 2026-12-31
+## [0.30.3] - 2027-01-01
 
 ### Changed
 

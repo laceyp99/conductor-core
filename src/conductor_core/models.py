@@ -37,7 +37,6 @@ _DURATION_SIXTEENTH_NAMES = (
 )
 
 
-# Sixteenth Note Objects
 class SixteenthNote(IntEnum):
     ONE = 1
     TWO = 2
@@ -64,7 +63,6 @@ DurationSixteenth = IntEnum(
 )
 
 
-# Time Information Objects
 class TimeInformation(BaseModel):
     start_beat: SixteenthNote = Field(
         ...,
@@ -74,18 +72,6 @@ class TimeInformation(BaseModel):
         ...,
         description="Duration in sixteenth notes (1-64 for the four-bar loop).",
     )
-
-
-# Note Objects
-def _validate_midi_pitch(note: "Note") -> "Note":
-    """Ensure a pitch and octave identify an encodable MIDI note."""
-    midi_number = pitch_to_midi_number(note.pitch, note.octave)
-    if not 0 <= midi_number <= 127:
-        raise ValueError(
-            f"Pitch {note.pitch}{note.octave} maps to MIDI note {midi_number}; "
-            "expected a value from 0 to 127"
-        )
-    return note
 
 
 class Note(BaseModel):
@@ -117,7 +103,14 @@ class Note(BaseModel):
 
     @model_validator(mode="after")
     def validate_midi_pitch(self) -> "Note":
-        return _validate_midi_pitch(self)
+        """Ensure a pitch and octave identify an encodable MIDI note."""
+        midi_number = pitch_to_midi_number(self.pitch, self.octave)
+        if not 0 <= midi_number <= 127:
+            raise ValueError(
+                f"Pitch {self.pitch}{self.octave} maps to MIDI note {midi_number}; "
+                "expected a value from 0 to 127"
+            )
+        return self
 
 
 class Chord(BaseModel):
@@ -166,7 +159,6 @@ def _within_bar(attacks: list[tuple[int, Note]], number: int) -> list[Note]:
     return sorted((note for _, note in attacks), key=lambda n: n.time.start_beat)
 
 
-# Bar Objects
 class Bar(BaseModel):
     # Request both lists from providers while accepting historical notes-only bars.
     model_config = ConfigDict(
@@ -206,25 +198,6 @@ class Bar(BaseModel):
         return attacks
 
 
-# Loop Objects
-def _validate_loop_note_boundaries(loop: "Loop") -> "Loop":
-    """Reject notes and chords that sustain beyond the four-bar loop."""
-    for bar_index in range(BARS_PER_LOOP):
-        bar = getattr(loop, f"Bar_{bar_index + 1}")
-        for event in (*bar.notes, *bar.chords):
-            start = event.time.start_beat
-            duration = event.time.duration
-            if (
-                bar_index * SIXTEENTHS_PER_BAR + (start - 1) + duration
-                > SIXTEENTHS_PER_LOOP
-            ):
-                raise ValueError(
-                    f"{type(event).__name__} duration extends beyond the four-bar loop boundary. "
-                    "Shorten the duration or start earlier."
-                )
-    return loop
-
-
 class Loop(BaseModel):
     Bar_1: Bar = Field(..., description="The first bar of the four bar loop")
     Bar_2: Bar = Field(..., description="The second bar of the four bar loop")
@@ -233,7 +206,21 @@ class Loop(BaseModel):
 
     @model_validator(mode="after")
     def validate_note_boundaries(self) -> "Loop":
-        return _validate_loop_note_boundaries(self)
+        """Reject notes and chords that sustain beyond the four-bar loop."""
+        for bar_index in range(BARS_PER_LOOP):
+            bar = getattr(self, f"Bar_{bar_index + 1}")
+            for event in (*bar.notes, *bar.chords):
+                start = event.time.start_beat
+                duration = event.time.duration
+                if (
+                    bar_index * SIXTEENTHS_PER_BAR + (start - 1) + duration
+                    > SIXTEENTHS_PER_LOOP
+                ):
+                    raise ValueError(
+                        f"{type(event).__name__} duration extends beyond the four-bar loop boundary. "
+                        "Shorten the duration or start earlier."
+                    )
+        return self
 
     def expanded_notes(
         self, *, on_warning: Callable[[str], None] | None = None

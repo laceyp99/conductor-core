@@ -14,7 +14,7 @@ import argparse
 import io
 import sys
 
-from conductor_core import EngineConfig, GenerationRequest, LoopGenerationEngine
+from conductor_core import GenerationRequest, LoopGenerationEngine
 
 # --- Edit these values before running the example. ---
 PROVIDER = "Google"
@@ -42,6 +42,18 @@ def report_progress(event):
     """Print progress from the synchronous generation engine."""
     detail = f" ({event.detail})" if event.detail else ""
     print(f"[{event.stage}] {event.message}{detail}")
+
+
+def add_model_arguments(parser, *, model, provider, effort):
+    parser.add_argument("model", nargs="?", default=model, help="Provider model ID")
+    parser.add_argument(
+        "--provider", default=provider, help="Provider (default: %(default)s)"
+    )
+    parser.add_argument(
+        "--effort",
+        default=effort,
+        help="Model effort level, or off to turn thinking off (default: %(default)s)",
+    )
 
 
 def add_render_audio_argument(parser, *, default=RENDER_AUDIO):
@@ -83,8 +95,7 @@ def main(
 ):
     """Run the configured generation and return its result."""
     if engine is None:
-        config = EngineConfig.from_defaults()
-        engine = LoopGenerationEngine(config)
+        engine = LoopGenerationEngine()
 
     request = GenerationRequest(
         key=KEY,
@@ -123,14 +134,6 @@ def main(
 if __name__ == "__main__":
     escape_unprintable_output()
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("model", nargs="?", default=MODEL, help="Provider model ID")
-    parser.add_argument(
-        "--provider", default=PROVIDER, help="Provider (default: %(default)s)"
-    )
-    parser.add_argument(
-        "--effort",
-        default=EFFORT,
-        help="Model effort level, or off to turn thinking off (default: %(default)s)",
-    )
+    add_model_arguments(parser, model=MODEL, provider=PROVIDER, effort=EFFORT)
     add_render_audio_argument(parser)
     main(**vars(parser.parse_args()))

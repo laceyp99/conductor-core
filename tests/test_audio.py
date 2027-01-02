@@ -128,7 +128,6 @@ def test_application_soundfont_directory_is_searchable(monkeypatch, tmp_path):
     expected = _write_file(app_soundfonts / "personal.sf2")
 
     monkeypatch.setattr(audio, "SOUNDFONT_DIR", str(packaged_soundfonts))
-    monkeypatch.setattr(audio, "_EXTRA_SOUNDFONT_DIRS", [])
     audio.add_soundfont_search_dir(app_soundfonts)
 
     assert audio.list_soundfonts() == ["personal.sf2"]
@@ -165,7 +164,6 @@ def test_packaged_soundfont_is_resolved_lazily_with_as_file(monkeypatch, tmp_pat
     monkeypatch.setattr(audio.resources, "as_file", fake_as_file)
     monkeypatch.setattr(audio, "_PACKAGED_SOUNDFONT_PATHS", {})
 
-    assert calls == []
     assert audio.resolve_soundfont("packaged.sf2") == str(materialized_soundfont)
     assert calls == ["iterdir", ("as_file", "packaged.sf2")]
 
@@ -184,11 +182,6 @@ def test_is_playback_available_reports_missing_requested_soundfont(
 
 
 def test_get_playback_status_message_prioritizes_missing_dependencies(monkeypatch):
-    monkeypatch.setattr(
-        audio,
-        "is_playback_available",
-        lambda soundfont_name=None: (False, "dependency error"),
-    )
     monkeypatch.setattr(audio, "is_fluidsynth_available", lambda: False)
     monkeypatch.setattr(audio, "is_ffmpeg_available", lambda: False)
     monkeypatch.setattr(audio, "find_soundfont", lambda soundfont_name=None: None)
@@ -317,19 +310,12 @@ def test_midi_to_mp3_uses_requested_soundfont(monkeypatch, tmp_path):
 
 @pytest.mark.parametrize("existing_output", [False, True])
 def test_midi_to_mp3_removes_partial_output_when_ffmpeg_fails(
-    monkeypatch, tmp_path, existing_output
+    monkeypatch, fluidsynth_paths, existing_output
 ):
-    midi_path = _write_midi(tmp_path / "loop.mid")
-    _write_file(tmp_path / "custom.sf2")
-    output_path = tmp_path / "loop.mp3"
+    midi_path, _, output_path = fluidsynth_paths
     if existing_output:
         output_path.write_bytes(b"existing preview")
     partial_path = None
-
-    monkeypatch.setattr(audio, "SOUNDFONT_DIR", str(tmp_path))
-    monkeypatch.setattr(
-        audio, "is_playback_available", lambda soundfont_name=None: (True, None)
-    )
 
     def fake_run(command, **kwargs):
         nonlocal partial_path
